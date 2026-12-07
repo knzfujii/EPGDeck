@@ -16,23 +16,23 @@
         "format:check": "prettier --check 'src/**/*.{js,ts,svelte}'"
     },
     "dependencies": {
-        "@lucide/svelte": "1.79.0",
-        "aribb24.js": "2.0.34",
+        "@lucide/svelte": "1.87.0",
+        "aribb24.js": "2.0.36",
         "hls.js": "1.7.4",
-        "hono": "4.13.22",
+        "hono": "4.13.23",
         "mpegts.js": "1.8.2",
         "socket.io-client": "4.8.4",
-        "svelte": "5.59.1"
+        "svelte": "5.60.2"
     },
     "devDependencies": {
-        "@sveltejs/vite-plugin-svelte": "7.3.2",
+        "@sveltejs/vite-plugin-svelte": "7.3.3",
         "@tailwindcss/vite": "^4.3.5",
-        "@types/node": "26.6.7",
-        "prettier": "3.10.1",
+        "@types/node": "26.6.11",
+        "prettier": "3.10.2",
         "prettier-plugin-svelte": "4.2.0",
-        "svelte-check": "^4.7.8",
+        "svelte-check": "^4.7.9",
         "tailwindcss": "^4.3.5",
         "typescript": "^5.9.3",
-        "vite": "8.3.8"
+        "vite": "8.4.1"
     }
 }

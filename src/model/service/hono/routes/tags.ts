@@ -25,7 +25,7 @@ const app = new Hono()
     // POST /api/tags
     .post('/', async c => {
         const recordedTagApiModel = container.recordedTagApiModel;
-        const body = await c.req.json();
+        const body = await c.req.json<{ name: string; color: string }>();
         const tagId = await recordedTagApiModel.create(body.name, body.color);
         return c.json({ tagId }, 201);
     })
@@ -40,7 +40,7 @@ const app = new Hono()
     .put('/:tagId', zValidator('param', tagIdParamSchema), async c => {
         const recordedTagApiModel = container.recordedTagApiModel;
         const { tagId } = c.req.valid('param');
-        const body = await c.req.json();
+        const body = await c.req.json<{ name: string; color: string }>();
         await recordedTagApiModel.update(tagId, body.name, body.color);
         return c.json({ code: 200 });
     })
@@ -48,7 +48,7 @@ const app = new Hono()
     .put('/:tagId/relate', zValidator('param', tagIdParamSchema), async c => {
         const recordedTagApiModel = container.recordedTagApiModel;
         const { tagId } = c.req.valid('param');
-        const body = await c.req.json();
+        const body = await c.req.json<{ recordedId: apid.RecordedId }>();
         await recordedTagApiModel.setRelation(tagId, body.recordedId);
         return c.json({ code: 200 });
     })

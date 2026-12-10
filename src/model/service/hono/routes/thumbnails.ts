@@ -30,7 +30,7 @@ const app = new Hono()
             const query = c.req.valid('query');
             let body: { seconds?: number; replace?: boolean } | undefined;
             if (c.req.header('content-type')?.includes('application/json')) {
-                body = await c.req.json().catch(() => undefined);
+                body = await c.req.json<{ seconds?: number; replace?: boolean }>().catch(() => undefined);
             }
 
             const seconds = query.seconds ?? body?.seconds;

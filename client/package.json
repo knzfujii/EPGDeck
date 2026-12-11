@@ -16,7 +16,7 @@
         "format:check": "prettier --check 'src/**/*.{js,ts,svelte}'"
     },
     "dependencies": {
-        "@lucide/svelte": "1.89.0",
+        "@lucide/svelte": "1.90.0",
         "aribb24.js": "2.0.37",
         "hls.js": "1.7.5",
         "hono": "5.0.1",
@@ -32,7 +32,7 @@
         "prettier-plugin-svelte": "4.2.0",
         "svelte-check": "^4.7.9",
         "tailwindcss": "^4.3.5",
-        "typescript": "^5.9.3",
+        "typescript": "^6.0.3",
         "vite": "8.4.2"
     }
 }

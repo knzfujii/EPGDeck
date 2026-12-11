@@ -8,13 +8,11 @@
         "allowSyntheticDefaultImports": true,
         "sourceMap": true,
         "skipLibCheck": true,
-        "baseUrl": ".",
         "paths": {
-            "@/*": ["src/*"]
+            "@/*": ["./src/*"]
         },
-        "lib": ["esnext", "dom", "dom.iterable"],
-        "types": ["node"],
-        "typeRoots": ["node_modules/@types", "../node_modules/@types", "src/@types/"]
+        "lib": ["esnext", "dom"],
+        "types": ["node", "vite/client"]
     },
     "include": ["src/**/*.ts", "src/**/*.svelte", "src/**/*.svelte.ts", "src/**/*.d.ts"],
     "exclude": ["node_modules", "dist"]

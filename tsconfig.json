@@ -21,7 +21,8 @@
     "outDir": "./dist/",
     "incremental": true,
     "tsBuildInfoFile": "./dist/.tsbuildinfo",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    "types": ["node"]
   },
   "include": [
     "./src/**/*"

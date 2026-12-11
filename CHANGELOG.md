@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.6] - 2026-12-12
+
+### Added
+- **MySQL 接続オプションの拡張（`allowPublicKeyRetrieval` / `ssl`）**:
+  - `database.mysql` に `allowPublicKeyRetrieval`（デフォルト `true`）および `ssl`（`boolean | object`）設定を追加し、`mysql2` 3.26+ における MySQL 8.4 非 TLS 接続互換性と TLS 接続設定を両立。
+
+### Changed
+- **ランタイム・ミドルウェア・フレームワークの近代化**:
+  - 推奨ランタイムを **Node.js 26** へ移行（Node.js 24 および 22.12+ は後方互換として継続サポート、`engines.node` を `>=22.12.0` へ更新）。
+  - Docker ベースイメージを **Debian 13 (Trixie)**（`node:26-trixie-slim`）へ、DB 検証環境を **MariaDB 11.8 LTS / MySQL 8.4 LTS** へ刷新。
+  - **Hono v5 (`5.0.1`)** へメジャーアップグレード。
+- **ドロップログの肥大化防止と書き込み直列化**:
+  - 大規模スクランブル発生時等にドロップログが数百 MB へ肥大化するのを防ぐため、個別イベント行の出力上限を 10,000 行に設定（末尾の PID 別集計サマリーおよび DB 集計値は全パケット分を正確に記録）。
+  - `DropCheckerModel` のログ追記を直列化し、詳細行とサマリー行の順序を保証。
+- **依存関係・セキュリティの更新**:
+  - `svelte` (5.60.2), `vite` (8.4.2), `mysql2` (3.26.6), `aribb24.js` (2.0.37), `hls.js` (1.7.5), `@lucide/svelte` (1.89.0), `eslint` (10.16.0), `vitest` (5.1.2), `@playwright/test` (1.66.0) 等を最新安定版へ追従し、推移的依存（`dompurify`, `engine.io`, `fast-xml-parser`, `glob`, `cross-spawn` 等）の脆弱性を解消。
+
+### Fixed
+- **`arib-probe` の TS パケット誤同期・異常タイムコード・番組境界偽ドロップの解消**:
+  - `TsProbe` および `TsSubtitleId3Muxer` に連続 3 パケット `0x47` 確認による多段同期ロック（＋未同期バッファ 376 バイト上限）を導入し、録画開始直後の未アライン断片による偽 PID の `error: 1` / `scrambling: 1` 誤検知を根治。
+  - `transportErrorIndicator` チェックを PCR 追跡より先に評価するよう修正し、破損パケットによる異常タイムコード発生を防止。
+  - PMT 更新時にストリーム構成から外れた PID（NHK Eテレ解説放送の副音声 `0x0111` 等）の `continuity_counter` 状態をリセットし、番組切替時の偽ドロップを防止。
+- **時間指定予約の終了時刻延長タイマー修正**:
+  - `RecordingStreamCreator.changeEndAt()` で新しい終了タイマーを設定する前に旧タイマーを `clearTimeout` するよう修正。
+- **読み取り専用モードのアクセスログ改善**:
+  - 読み取り専用モード時の不要な 403 リクエストを抑止し、403 アクセスログを `info` レベルへ整理。
+
+### Documentation
+- 録画マニュアル（`docs/manual/recording.md`）に録画開始・終了タイミングの仕様（`getProgramStream` vs `getServiceStream`）およびドロップログ詳細行上限を追記。
+- FFmpeg 9 ビルドガイドおよび設定マニュアル（`docs/manual/configuration.md`）、`README.md` の動作環境・ミドルウェア記述を同期。
+
 ## [0.3.0-beta.5] - 2026-10-31
 
 ### Added

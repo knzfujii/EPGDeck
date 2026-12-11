@@ -33,6 +33,7 @@ export class TsSubtitleId3Muxer extends Transform {
     private readonly pmtId3Pids: Map<number, number> = new Map();
     private readonly pmtSubtitlePids: Map<number, number> = new Map();
 
+    private isSynced: boolean = false;
     private remainder: Uint8Array = new Uint8Array(0);
 
     constructor(options: TsSubtitleId3MuxerOptions = {}) {
@@ -244,41 +245,23 @@ export class TsSubtitleId3Muxer extends Transform {
         const len = buffer.length;
 
         while (offset + TsPacket.PACKET_SIZE <= len) {
+            if (!this.isSynced) {
+                const syncPos = TsPacket.findSyncLockPosition(buffer, offset, len);
+                if (syncPos === -1) {
+                    offset = TsPacket.findNextSyncCandidateOffset(buffer, offset, len);
+                    break;
+                }
+                offset = syncPos;
+                this.isSynced = true;
+            }
+
             if (buffer[offset] !== TsPacket.SYNC_BYTE) {
-                const nextSync = buffer.indexOf(TsPacket.SYNC_BYTE, offset);
-                if (nextSync === -1) {
-                    offset = len;
-                    break;
-                }
-                offset = nextSync;
-                if (offset + TsPacket.PACKET_SIZE > len) {
-                    break;
-                }
+                this.isSynced = false;
+                continue;
             }
 
             const packetSlice = buffer.subarray(offset, offset + TsPacket.PACKET_SIZE);
-            const packet = new TsPacket(packetSlice);
-            const pid = packet.pid;
-
-            if (pid === 0x0000) {
-                // PAT
-                this.patAssembler.pushPacket(packet);
-                this.push(packetSlice);
-            } else if (this.pmtSectionAssemblers.has(pid)) {
-                // Intercept and rewrite PMT
-                const pmtAssembler = this.pmtSectionAssemblers.get(pid)!;
-                pmtAssembler.pushPacket(packet);
-            } else if (this.subtitlePids.has(pid)) {
-                // Subtitle stream: pass through original packet AND feed to PES parser
-                const parser = this.subtitlePesParsers.get(pid);
-                if (parser) {
-                    parser.pushPacket(packet);
-                }
-                this.push(packetSlice);
-            } else {
-                // Normal pass-through
-                this.push(packetSlice);
-            }
+            this.processPacketSlice(packetSlice);
 
             offset += TsPacket.PACKET_SIZE;
         }
@@ -290,7 +273,50 @@ export class TsSubtitleId3Muxer extends Transform {
         callback();
     }
 
+    private processPacketSlice(packetSlice: Uint8Array): void {
+        const packet = new TsPacket(packetSlice);
+        const pid = packet.pid;
+
+        if (pid === 0x0000) {
+            // PAT
+            this.patAssembler.pushPacket(packet);
+            this.push(packetSlice);
+        } else if (this.pmtSectionAssemblers.has(pid)) {
+            // Intercept and rewrite PMT
+            const pmtAssembler = this.pmtSectionAssemblers.get(pid)!;
+            pmtAssembler.pushPacket(packet);
+        } else if (this.subtitlePids.has(pid)) {
+            // Subtitle stream: pass through original packet AND feed to PES parser
+            const parser = this.subtitlePesParsers.get(pid);
+            if (parser) {
+                parser.pushPacket(packet);
+            }
+            this.push(packetSlice);
+        } else {
+            // Normal pass-through
+            this.push(packetSlice);
+        }
+    }
+
     public _flush(callback: TransformCallback): void {
+        if (
+            !this.isSynced &&
+            this.remainder.length >= TsPacket.PACKET_SIZE &&
+            this.remainder.length % TsPacket.PACKET_SIZE === 0
+        ) {
+            let allSynced = true;
+            for (let offset = 0; offset < this.remainder.length; offset += TsPacket.PACKET_SIZE) {
+                if (this.remainder[offset] !== TsPacket.SYNC_BYTE) {
+                    allSynced = false;
+                    break;
+                }
+            }
+            if (allSynced) {
+                for (let offset = 0; offset < this.remainder.length; offset += TsPacket.PACKET_SIZE) {
+                    this.processPacketSlice(this.remainder.subarray(offset, offset + TsPacket.PACKET_SIZE));
+                }
+            }
+        }
         this.remainder = new Uint8Array(0);
         for (const parser of this.subtitlePesParsers.values()) {
             parser.flush();

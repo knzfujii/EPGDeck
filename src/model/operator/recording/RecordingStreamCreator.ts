@@ -343,12 +343,13 @@ export default class RecordingStreamCreator implements IRecordingStreamCreator {
             throw new Error('StreamChangeAtError');
         }
 
-        // timer 再設定
+        // 旧タイマーをクリアしてから再設定
+        clearTimeout(this.timerIndex[reserve.id]);
         this.timerIndex[reserve.id] = setTimeout(
             () => {
                 this.destroyStream(reserve);
             },
-            reserve.endAt - new Date().getTime() + 1000 * this.config.recording.timeSpecifiedEndMargin,
+            Math.max(0, reserve.endAt - new Date().getTime() + 1000 * this.config.recording.timeSpecifiedEndMargin),
         );
     }
 }

@@ -179,4 +179,51 @@ describe('DropCheckerModel Unit Tests', () => {
 
         await dropChecker.stop();
     });
+
+    it('should truncate detail log lines after maxDetailLogLines while preserving exact PID totals', async () => {
+        const dropChecker = new DropCheckerModel(dummyLogger, 3);
+
+        function createScrambledPacket(pid: number, cc: number): Uint8Array {
+            const buf = new Uint8Array(188);
+            buf[0] = 0x47;
+            buf[1] = (pid >> 8) & 0x1f;
+            buf[2] = pid & 0xff;
+            buf[3] = 0xc0 | 0x10 | (cc & 0x0f); // TSC=3 (scrambled), AFC=1
+            buf.fill(0xaa, 4);
+            return buf;
+        }
+
+        const packets = Buffer.concat(Array.from({ length: 10 }, (_, i) => createScrambledPacket(0x0100, i)));
+        const scrambledStream = new Readable({
+            read() {
+                this.push(packets);
+                this.push(null);
+            },
+        });
+
+        await dropChecker.start(testDir, 'test_truncate.ts', scrambledStream);
+        const logPath = dropChecker.getFilePath();
+        expect(logPath).not.toBeNull();
+
+        await new Promise(resolve => scrambledStream.on('end', resolve));
+        await new Promise(resolve => setTimeout(resolve, 50));
+
+        await dropChecker.stop();
+        const result = await dropChecker.getResult();
+
+        expect(result[0x0100].scrambling).toBe(10);
+        expect(result[0x0100].packet).toBe(10);
+
+        const logContent = fs.readFileSync(logPath!, 'utf-8');
+        const detailLines = logContent.split('\n').filter(l => l.startsWith('scrambling '));
+        expect(detailLines).toHaveLength(3);
+        expect(logContent).toContain('detail log truncated after 3 events');
+        expect(logContent).toContain('pid: 0x0100, error: 0, drop: 0, scrambling: 10, packet: 10');
+
+        // Verify strict ordering: detail lines -> truncation notice -> PID summary
+        const truncIdx = logContent.indexOf('detail log truncated after 3 events');
+        const summaryIdx = logContent.indexOf('pid: 0x0100, error: 0, drop: 0, scrambling: 10, packet: 10');
+        expect(truncIdx).toBeGreaterThan(-1);
+        expect(summaryIdx).toBeGreaterThan(truncIdx);
+    });
 });

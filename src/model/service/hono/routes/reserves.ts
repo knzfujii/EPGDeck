@@ -77,22 +77,22 @@ const app = new Hono()
     .delete('/:reserveId', zValidator('param', reserveIdParamSchema), async c => {
         const reserveApiModel = container.reserveApiModel;
         const { reserveId } = c.req.valid('param');
-        const result = await reserveApiModel.cancel(reserveId);
-        return c.json(result);
+        await reserveApiModel.cancel(reserveId);
+        return c.json({ code: 200 });
     })
     // DELETE /api/reserves/:reserveId/skip
     .delete('/:reserveId/skip', zValidator('param', reserveIdParamSchema), async c => {
         const reserveApiModel = container.reserveApiModel;
         const { reserveId } = c.req.valid('param');
-        const result = await reserveApiModel.removeSkip(reserveId);
-        return c.json(result);
+        await reserveApiModel.removeSkip(reserveId);
+        return c.json({ code: 200 });
     })
     // DELETE /api/reserves/:reserveId/overlap
     .delete('/:reserveId/overlap', zValidator('param', reserveIdParamSchema), async c => {
         const reserveApiModel = container.reserveApiModel;
         const { reserveId } = c.req.valid('param');
-        const result = await reserveApiModel.removeOverlap(reserveId);
-        return c.json(result);
+        await reserveApiModel.removeOverlap(reserveId);
+        return c.json({ code: 200 });
     })
     // GET /api/reserves/:reserveId/duplicates
     .get(

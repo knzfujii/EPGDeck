@@ -110,7 +110,17 @@ database:
 ```
 
 ### `database.mysql`
-MySQL を使用する場合の接続設定です。文字コードには自動的に `utf8mb4` が適用されます。
+MySQL / MariaDB を使用する場合の接続設定です。文字コードには自動的に `utf8mb4` が適用されます。
+
+| キー | 型 | デフォルト | 説明 |
+| :--- | :--- | :--- | :--- |
+| `host` | `string` | (必須) | 接続先ホスト名または IP アドレス |
+| `port` | `number` | (必須) | 接続先ポート番号（通常 `3306`） |
+| `user` | `string` | (必須) | データベースユーザー名 |
+| `password` | `string` | (必須) | データベースパスワード |
+| `database` | `string` | (必須) | データベース名 |
+| `allowPublicKeyRetrieval` | `boolean` | `true` | 非 TLS 接続で `caching_sha2_password` 認証の RSA 公開鍵取得を許可する |
+| `ssl` | `boolean \| object` | 未指定 | TLS 接続を有効化（`true` で既定の TLS 接続、または `mysql2` の `ssl` オプションオブジェクトを指定） |
 
 ```yaml
 database:
@@ -121,6 +131,8 @@ database:
     user: epgdeck
     password: password
     database: epgdeck
+    # allowPublicKeyRetrieval: true
+    # ssl: false
 ```
 
 ---

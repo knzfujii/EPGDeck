@@ -71,6 +71,8 @@ export interface DatabaseConfig {
         port: number;
         password: string;
         database: string;
+        allowPublicKeyRetrieval?: boolean;
+        ssl?: boolean | Record<string, unknown>;
     };
 }
 

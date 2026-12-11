@@ -10,19 +10,25 @@ import ILoggerModel from '../../ILoggerModel.js';
 import IDropCheckerModel from './IDropCheckerModel.js';
 
 class DropCheckerModel implements IDropCheckerModel {
+    public static readonly MAX_DETAIL_LOG_LINES = 10000;
+
     private log: ILogger;
     private listener: events.EventEmitter = new events.EventEmitter();
     private dest: string | null = null;
     private result: DropResult | null = null;
     private time: Date | null = null;
     private hasError: boolean = false; // パケットチェック中にエラーを検知したか？
+    private detailLogLines: number = 0;
+    private isDetailLogTruncated: boolean = false;
+    private readonly maxDetailLogLines: number;
     private isFinished: boolean = false; // 終了処理が終わっているか？
     private onFinishPromise: Promise<void> | null = null; // 終了処理の待機用 Promise
 
     private tsProbe: TsProbe | null = null;
 
-    constructor(logger: ILoggerModel) {
+    constructor(logger: ILoggerModel, maxDetailLogLines: number = DropCheckerModel.MAX_DETAIL_LOG_LINES) {
         this.log = logger.getLogger();
+        this.maxDetailLogLines = maxDetailLogLines;
     }
 
     /**
@@ -44,39 +50,25 @@ class DropCheckerModel implements IDropCheckerModel {
             const streamName = this.tsProbe?.getPidName(pid);
             const nameStr = streamName && streamName !== '-' ? `, name: ${streamName}` : '';
             const tcStr = timecode !== null && typeof timecode !== 'undefined' ? `, timecode: ${timecode}` : '';
-            void this.appendFile(
-                `error: (pid: ${this.pidToString(pid)}${nameStr}, time: ${this.getTime()}${tcStr})\n`,
-            ).catch(err => {
-                this.log.system.error(`append error: ${this.dest}`);
-                this.log.system.error(err);
-            });
-            this.hasError = true;
+            this.appendDetailLog(`error: (pid: ${this.pidToString(pid)}${nameStr}, time: ${this.getTime()}${tcStr})\n`);
         });
 
         this.tsProbe.on('packetDrop', (pid, counter, expected, timecode) => {
             const streamName = this.tsProbe?.getPidName(pid);
             const nameStr = streamName && streamName !== '-' ? `, name: ${streamName}` : '';
             const tcStr = timecode !== null ? `, timecode: ${timecode}` : '';
-            void this.appendFile(
+            this.appendDetailLog(
                 `drop (pid: ${this.pidToString(pid)}${nameStr}, counter: ${counter}, expected: ${expected}, time: ${this.getTime()}${tcStr})\n`,
-            ).catch(err => {
-                this.log.system.error(`append error: ${this.dest}`);
-                this.log.system.error(err);
-            });
-            this.hasError = true;
+            );
         });
 
         this.tsProbe.on('packetScrambling', (pid, timecode) => {
             const streamName = this.tsProbe?.getPidName(pid);
             const nameStr = streamName && streamName !== '-' ? `, name: ${streamName}` : '';
             const tcStr = timecode !== null && typeof timecode !== 'undefined' ? `, timecode: ${timecode}` : '';
-            void this.appendFile(
+            this.appendDetailLog(
                 `scrambling (pid: ${this.pidToString(pid)}${nameStr}, time: ${this.getTime()}${tcStr})\n`,
-            ).catch(err => {
-                this.log.system.error(`append error: ${this.dest}`);
-                this.log.system.error(err);
-            });
-            this.hasError = true;
+            );
         });
 
         this.tsProbe.on('time', time => {
@@ -192,6 +184,31 @@ class DropCheckerModel implements IDropCheckerModel {
         } catch (err: any) {
             return filePath;
         }
+    }
+
+    /**
+     * 詳細イベント行の追記（上限超過時は省略注記を1行だけ出力し、以降の個別行追記を抑止）
+     */
+    private appendDetailLog(line: string): void {
+        this.hasError = true;
+        if (this.isDetailLogTruncated) {
+            return;
+        }
+        if (this.detailLogLines >= this.maxDetailLogLines) {
+            this.isDetailLogTruncated = true;
+            void this.appendFile(
+                `... (detail log truncated after ${this.maxDetailLogLines} events; see PID summary below for exact totals)\n`,
+            ).catch(err => {
+                this.log.system.error(`append error: ${this.dest}`);
+                this.log.system.error(err);
+            });
+            return;
+        }
+        this.detailLogLines++;
+        void this.appendFile(line).catch(err => {
+            this.log.system.error(`append error: ${this.dest}`);
+            this.log.system.error(err);
+        });
     }
 
     /**

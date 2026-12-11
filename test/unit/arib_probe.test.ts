@@ -795,6 +795,7 @@ describe('arib-probe', () => {
             for (const pkt of eitTs.packets) {
                 probe.write(pkt);
             }
+            probe.end();
 
             expect(receivedEit).not.toBeNull();
             expect(receivedEit.serviceId).toBe(1024);
@@ -1039,6 +1040,152 @@ describe('arib-probe', () => {
             expect(sections.length).toBe(1);
             expect(sections[0].length).toBe(16);
             expect(sections[0][0]).toBe(0x00);
+        });
+    });
+
+    describe('TsProbe sync lock, PCR guard, and PMT PID reset', () => {
+        function makeTsPacket(
+            pid: number,
+            cc: number,
+            opts?: { tei?: boolean; scrambling?: number; pusi?: boolean; payload?: Uint8Array; pcrBase?: number },
+        ): Uint8Array {
+            const buf = new Uint8Array(188);
+            buf[0] = 0x47;
+            buf[1] = (opts?.tei ? 0x80 : 0) | (opts?.pusi ? 0x40 : 0) | ((pid >> 8) & 0x1f);
+            buf[2] = pid & 0xff;
+            const hasPcr = typeof opts?.pcrBase === 'number';
+            const afc = hasPcr ? 0x30 : 0x10;
+            buf[3] = ((opts?.scrambling ?? 0) << 6) | afc | (cc & 0x0f);
+            if (hasPcr) {
+                const base = opts!.pcrBase!;
+                buf[4] = 7; // AF length
+                buf[5] = 0x10; // PCR flag
+                buf[6] = (base >> 25) & 0xff;
+                buf[7] = (base >> 17) & 0xff;
+                buf[8] = (base >> 9) & 0xff;
+                buf[9] = (base >> 1) & 0xff;
+                buf[10] = ((base & 1) << 7) | 0x7e;
+                buf[11] = 0x00;
+                buf.fill(0xff, 12);
+            } else if (opts?.payload) {
+                buf.fill(0xff, 4);
+                buf.set(opts.payload, 4);
+            } else {
+                buf.fill(0xaa, 4);
+            }
+            return buf;
+        }
+
+        function buildSectionPacket(pid: number, cc: number, bodyWithoutCrc: Uint8Array): Uint8Array {
+            const crc = calcCrc32Mpeg2(bodyWithoutCrc);
+            const payload = new Uint8Array(1 + bodyWithoutCrc.length + 4);
+            payload[0] = 0x00; // pointer_field
+            payload.set(bodyWithoutCrc, 1);
+            const crcPos = 1 + bodyWithoutCrc.length;
+            payload[crcPos] = (crc >> 24) & 0xff;
+            payload[crcPos + 1] = (crc >> 16) & 0xff;
+            payload[crcPos + 2] = (crc >> 8) & 0xff;
+            payload[crcPos + 3] = crc & 0xff;
+            return makeTsPacket(pid, cc, { pusi: true, payload });
+        }
+
+        it('should ignore leading unaligned garbage containing stray 0x47 bytes before 3-packet sync lock', async () => {
+            const probe = new TsProbe();
+            const errors: number[] = [];
+            const scrambles: number[] = [];
+            probe.on('packetError', pid => errors.push(pid));
+            probe.on('packetScrambling', pid => scrambles.push(pid));
+
+            // 50 bytes of unaligned garbage with a fake 0x47 at byte 10 having TEI=1 & TSC=3 & random PID 0x15F8
+            const garbage = new Uint8Array(50);
+            garbage.fill(0x11);
+            garbage[10] = 0x47;
+            garbage[11] = 0x80 | 0x15; // TEI=1, PID high
+            garbage[12] = 0xf8; // PID low -> 0x15F8
+            garbage[13] = 0xd0; // TSC=3, AFC=1
+
+            const validStream = Buffer.concat([
+                garbage,
+                makeTsPacket(0x0100, 0),
+                makeTsPacket(0x0100, 1),
+                makeTsPacket(0x0100, 2),
+                makeTsPacket(0x0100, 3),
+            ]);
+
+            await new Promise<void>(resolve => {
+                probe.on('finish', resolve);
+                probe.end(validStream);
+            });
+
+            const result = probe.getResult();
+            expect(errors).toEqual([]);
+            expect(scrambles).toEqual([]);
+            expect(result[0x15f8]).toBeUndefined();
+            expect(result[0x0100]).toBeDefined();
+            expect(result[0x0100].packet).toBe(4);
+            expect(result[0x0100].error).toBe(0);
+            expect(result[0x0100].drop).toBe(0);
+            expect(result[0x0100].scrambling).toBe(0);
+        });
+
+        it('should not corrupt PCR timecode when a packet has transportErrorIndicator set', async () => {
+            const probe = new TsProbe();
+            const stream = Buffer.concat([
+                makeTsPacket(0x0100, 0),
+                makeTsPacket(0x0100, 1),
+                makeTsPacket(0x0100, 2),
+                // Corrupted packet with TEI=1 and bogus huge PCR (10 hours)
+                makeTsPacket(0x01ff, 0, { tei: true, pcrBase: 90000 * 36000 }),
+                // Valid PCR at 100s and 105s -> elapsed should be 5s
+                makeTsPacket(0x01ff, 1, { pcrBase: 90000 * 100 }),
+                makeTsPacket(0x01ff, 2, { pcrBase: 90000 * 105 }),
+            ]);
+
+            await new Promise<void>(resolve => {
+                probe.on('finish', resolve);
+                probe.end(stream);
+            });
+
+            expect(probe.getElapsedSeconds()).toBeCloseTo(5.0, 2);
+            expect(probe.getTimecode()).toBe('00:00:05.000');
+        });
+
+        it('should reset continuity counter when a PID is removed from an updated PMT', async () => {
+            const probe = new TsProbe();
+            const drops: number[] = [];
+            probe.on('packetDrop', pid => drops.push(pid));
+
+            // PAT: program 1 -> PMT PID 0x01F0
+            const patBody = new Uint8Array([0x00, 0xb0, 0x0d, 0x00, 0x01, 0xc1, 0x00, 0x00, 0x00, 0x01, 0xe1, 0xf0]);
+            // PMT v1: PCR=0x01FF, streams: 0x0100 (video), 0x0110 (audio1), 0x0111 (audio2)
+            const pmtV1Body = new Uint8Array([
+                0x02, 0xb0, 0x1c, 0x00, 0x01, 0xc1, 0x00, 0x00, 0xe1, 0xff, 0xf0, 0x00, 0x02, 0xe1, 0x00, 0xf0, 0x00,
+                0x0f, 0xe1, 0x10, 0xf0, 0x00, 0x0f, 0xe1, 0x11, 0xf0, 0x00,
+            ]);
+            // PMT v2: PCR=0x01FF, streams: 0x0100 (video), 0x0110 (audio1) -- 0x0111 removed!
+            const pmtV2Body = new Uint8Array([
+                0x02, 0xb0, 0x17, 0x00, 0x01, 0xc3, 0x00, 0x00, 0xe1, 0xff, 0xf0, 0x00, 0x02, 0xe1, 0x00, 0xf0, 0x00,
+                0x0f, 0xe1, 0x10, 0xf0, 0x00,
+            ]);
+
+            const stream = Buffer.concat([
+                buildSectionPacket(0x0000, 0, patBody),
+                buildSectionPacket(0x01f0, 0, pmtV1Body),
+                makeTsPacket(0x0111, 5),
+                makeTsPacket(0x0111, 6),
+                // Program boundary: PMT updated without 0x0111
+                buildSectionPacket(0x01f0, 1, pmtV2Body),
+                // Discontinuous trailing/restarting packet on 0x0111 (CC jumps 6 -> 0)
+                makeTsPacket(0x0111, 0),
+            ]);
+
+            await new Promise<void>(resolve => {
+                probe.on('finish', resolve);
+                probe.end(stream);
+            });
+
+            expect(drops).toEqual([]);
+            expect(probe.getResult()[0x0111].drop).toBe(0);
         });
     });
 });

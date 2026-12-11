@@ -335,5 +335,42 @@ describe('RecordingStreamCreator Unit Tests', () => {
             // cleanup
             mockStream.emit('end');
         });
+
+        it('clears previous end timer when changeEndAt extends endAt', async () => {
+            vi.useFakeTimers();
+            try {
+                creator.setTuner([{ types: ['GR'] } as any]);
+                const mockStream = createDummyStream();
+                const destroySpy = vi.spyOn(mockStream, 'destroy');
+                dummyMirakurunClient.getServiceStream.mockResolvedValue(mockStream);
+
+                const now = Date.now();
+                const reserve = new Reserve();
+                reserve.id = 603;
+                reserve.programId = null;
+                reserve.channelId = 1024;
+                reserve.channelType = 'GR';
+                reserve.channel = 'ch27';
+                reserve.isConflict = false;
+                reserve.startAt = now - 5000;
+                reserve.endAt = now + 10_000; // ends at +12s (with 2s end margin)
+
+                await creator.create(reserve);
+
+                // Extend endAt by +30s -> should now end at +42s
+                reserve.endAt = now + 40_000;
+                creator.changeEndAt(reserve);
+
+                // Advance past original end time (+15s): stream must NOT be destroyed yet
+                vi.advanceTimersByTime(15_000);
+                expect(destroySpy).not.toHaveBeenCalled();
+
+                // Advance past extended end time (+45s total): stream should now be destroyed
+                vi.advanceTimersByTime(30_000);
+                expect(destroySpy).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
     });
 });

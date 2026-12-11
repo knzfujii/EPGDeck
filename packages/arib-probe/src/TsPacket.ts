@@ -5,6 +5,39 @@
 export class TsPacket {
     public static readonly PACKET_SIZE = 188;
     public static readonly SYNC_BYTE = 0x47;
+    public static readonly DEFAULT_SYNC_LOCK_PACKETS = 3;
+
+    /**
+     * Finds the first offset where `lockPackets` consecutive 188-byte TS packets
+     * all begin with SYNC_BYTE (0x47). Returns -1 if not enough bytes or not found.
+     */
+    public static findSyncLockPosition(
+        buffer: Uint8Array,
+        start: number,
+        len: number,
+        lockPackets: number = TsPacket.DEFAULT_SYNC_LOCK_PACKETS,
+    ): number {
+        const minLockBytes = TsPacket.PACKET_SIZE * (lockPackets - 1) + 1;
+        let pos = start;
+        while (pos + minLockBytes <= len) {
+            const candidate = buffer.indexOf(TsPacket.SYNC_BYTE, pos);
+            if (candidate === -1 || candidate + minLockBytes > len) {
+                return -1;
+            }
+            let matched = true;
+            for (let i = 1; i < lockPackets; i++) {
+                if (buffer[candidate + i * TsPacket.PACKET_SIZE] !== TsPacket.SYNC_BYTE) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) {
+                return candidate;
+            }
+            pos = candidate + 1;
+        }
+        return -1;
+    }
 
     public readonly buffer: Uint8Array;
 

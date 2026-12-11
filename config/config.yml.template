@@ -36,6 +36,8 @@ database:
   #   user: epgdeck
   #   password: epgdeck_password
   #   database: epgdeck
+  #   allowPublicKeyRetrieval: true  # 非TLS接続で caching_sha2_password の公開鍵取得を許可 (デフォルト: true)
+  #   ssl: false                     # TLS接続を有効化する場合は true または mysql2 の ssl オプションオブジェクトを指定
 
 # ------------------------------------------------------------------------------
 # 3. ログ設定 (Log)

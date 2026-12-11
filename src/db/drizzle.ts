@@ -47,16 +47,20 @@ export function createDrizzleClient(config: IConfigFile, customDbPath?: string):
             schema: sqliteSchema,
         };
     } else if (config.database.type === 'mysql' && config.database.mysql) {
+        const mysqlConfig = config.database.mysql;
+        const sslOption = mysqlConfig.ssl === true ? {} : mysqlConfig.ssl === false ? undefined : mysqlConfig.ssl;
         const pool = mysql.createPool({
-            host: config.database.mysql.host,
-            port: config.database.mysql.port,
-            user: config.database.mysql.user,
-            password: config.database.mysql.password,
-            database: config.database.mysql.database,
+            host: mysqlConfig.host,
+            port: mysqlConfig.port,
+            user: mysqlConfig.user,
+            password: mysqlConfig.password,
+            database: mysqlConfig.database,
             charset: 'utf8mb4',
             waitForConnections: true,
             connectionLimit: 10,
             queueLimit: 0,
+            allowPublicKeyRetrieval: mysqlConfig.allowPublicKeyRetrieval ?? true,
+            ...(sslOption !== undefined ? { ssl: sslOption } : {}),
         });
         const db = drizzleMysql2(pool, { schema: mysqlSchema, mode: 'default' });
         return {

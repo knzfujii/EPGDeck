@@ -1187,5 +1187,33 @@ describe('arib-probe', () => {
             expect(drops).toEqual([]);
             expect(probe.getResult()[0x0111].drop).toBe(0);
         });
+
+        it('should bound unsynced remainder to <= 376 bytes under sustained corrupted data containing 0x47', async () => {
+            const probe = new TsProbe();
+
+            // Feed 4 chunks of 4KB corrupted data, each starting with a stray 0x47 (never 3 consecutive 188B syncs)
+            for (let c = 0; c < 4; c++) {
+                const corrupt = new Uint8Array(4096);
+                corrupt.fill(0x22);
+                corrupt[5] = 0x47;
+                corrupt[500] = 0x47;
+                corrupt[4000] = 0x47; // within final 376 bytes
+                probe.write(corrupt);
+                expect((probe as any).remainder.length).toBeLessThanOrEqual(TsPacket.PACKET_SIZE * 2);
+            }
+
+            // Now feed 3 valid packets -> should immediately lock and process cleanly
+            const valid = Buffer.concat([makeTsPacket(0x0100, 0), makeTsPacket(0x0100, 1), makeTsPacket(0x0100, 2)]);
+            await new Promise<void>(resolve => {
+                probe.on('finish', resolve);
+                probe.end(valid);
+            });
+
+            const result = probe.getResult();
+            expect(Object.keys(result)).toEqual([String(0x0100)]);
+            expect(result[0x0100].packet).toBe(3);
+            expect(result[0x0100].error).toBe(0);
+            expect(result[0x0100].drop).toBe(0);
+        });
     });
 });

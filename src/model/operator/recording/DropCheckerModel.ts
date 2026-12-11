@@ -23,6 +23,7 @@ class DropCheckerModel implements IDropCheckerModel {
     private readonly maxDetailLogLines: number;
     private isFinished: boolean = false; // 終了処理が終わっているか？
     private onFinishPromise: Promise<void> | null = null; // 終了処理の待機用 Promise
+    private writeChain: Promise<void> = Promise.resolve(); // ログ追記の直列化チェーン
 
     private tsProbe: TsProbe | null = null;
 
@@ -120,6 +121,9 @@ class DropCheckerModel implements IDropCheckerModel {
 
             const result = this.tsProbe.getResult();
 
+            // 進行中の詳細ログ追記がすべて完了するのを待機
+            await this.writeChain;
+
             if (this.hasError) {
                 await this.appendFile('\n').catch(err => {
                     this.log.system.error(`append error: ${this.dest}`);
@@ -212,16 +216,18 @@ class DropCheckerModel implements IDropCheckerModel {
     }
 
     /**
-     * log 追記
+     * log 追記（FIFO 順で直列化して詳細行とサマリー行の競合を防止）
      * @param str
      * @return Promise<void>
      */
-    private async appendFile(str: string): Promise<void> {
+    private appendFile(str: string): Promise<void> {
         if (this.dest === null) {
-            throw new Error('LogFilePathIsNull');
+            return Promise.reject(new Error('LogFilePathIsNull'));
         }
-
-        await FileUtil.appendFile(this.dest, str);
+        const dest = this.dest;
+        const next = this.writeChain.then(() => FileUtil.appendFile(dest, str));
+        this.writeChain = next.catch(() => {});
+        return next;
     }
 
     /**

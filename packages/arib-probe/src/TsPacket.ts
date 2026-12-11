@@ -39,6 +39,22 @@ export class TsPacket {
         return -1;
     }
 
+    /**
+     * When sync lock is not yet found, returns the earliest offset that still needs
+     * to be retained for the next chunk (bounded to at most PACKET_SIZE * (lockPackets - 1) bytes).
+     */
+    public static findNextSyncCandidateOffset(
+        buffer: Uint8Array,
+        start: number,
+        len: number,
+        lockPackets: number = TsPacket.DEFAULT_SYNC_LOCK_PACKETS,
+    ): number {
+        const maxKeepBytes = TsPacket.PACKET_SIZE * (lockPackets - 1);
+        const keepFrom = Math.max(start, len - maxKeepBytes);
+        const candidate = buffer.indexOf(TsPacket.SYNC_BYTE, keepFrom);
+        return candidate === -1 ? len : candidate;
+    }
+
     public readonly buffer: Uint8Array;
 
     constructor(buffer: Uint8Array) {

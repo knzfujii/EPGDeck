@@ -187,9 +187,8 @@ export class TsProbe extends Transform {
                 // Multi-packet sync lock: require consecutive 0x47 bytes at 188-byte intervals
                 const syncPos = TsPacket.findSyncLockPosition(buffer, offset, len);
                 if (syncPos === -1) {
-                    // Keep only bytes from the first candidate 0x47 (or discard if none)
-                    const candidate = buffer.indexOf(TsPacket.SYNC_BYTE, offset);
-                    offset = candidate === -1 ? len : candidate;
+                    // Retain only the bounded tail that could still form a valid sync lock with the next chunk
+                    offset = TsPacket.findNextSyncCandidateOffset(buffer, offset, len);
                     break;
                 }
                 offset = syncPos;

@@ -219,5 +219,11 @@ describe('DropCheckerModel Unit Tests', () => {
         expect(detailLines).toHaveLength(3);
         expect(logContent).toContain('detail log truncated after 3 events');
         expect(logContent).toContain('pid: 0x0100, error: 0, drop: 0, scrambling: 10, packet: 10');
+
+        // Verify strict ordering: detail lines -> truncation notice -> PID summary
+        const truncIdx = logContent.indexOf('detail log truncated after 3 events');
+        const summaryIdx = logContent.indexOf('pid: 0x0100, error: 0, drop: 0, scrambling: 10, packet: 10');
+        expect(truncIdx).toBeGreaterThan(-1);
+        expect(summaryIdx).toBeGreaterThan(truncIdx);
     });
 });

@@ -248,8 +248,7 @@ export class TsSubtitleId3Muxer extends Transform {
             if (!this.isSynced) {
                 const syncPos = TsPacket.findSyncLockPosition(buffer, offset, len);
                 if (syncPos === -1) {
-                    const candidate = buffer.indexOf(TsPacket.SYNC_BYTE, offset);
-                    offset = candidate === -1 ? len : candidate;
+                    offset = TsPacket.findNextSyncCandidateOffset(buffer, offset, len);
                     break;
                 }
                 offset = syncPos;

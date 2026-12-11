@@ -349,7 +349,7 @@ export default class RecordingStreamCreator implements IRecordingStreamCreator {
             () => {
                 this.destroyStream(reserve);
             },
-            reserve.endAt - new Date().getTime() + 1000 * this.config.recording.timeSpecifiedEndMargin,
+            Math.max(0, reserve.endAt - new Date().getTime() + 1000 * this.config.recording.timeSpecifiedEndMargin),
         );
     }
 }

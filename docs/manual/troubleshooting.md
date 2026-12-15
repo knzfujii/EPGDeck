@@ -49,6 +49,12 @@ EPGDeck の利用中やセットアップ時に発生しやすい問題とその
        `recording.directories`）が存在し、EPGDeck を実行しているユーザーに書き込み権限があるか確認してください。
     3. チューナー不足（競合）が発生していないか確認してください。
 
+### Q. 早朝などに録画が途中で分断される・勝手に再起動される
+
+- **原因**: Ubuntu / Debian 環境では `unattended-upgrade` によるシステムライブラリ更新時に `needrestart` が `epgdeck.service` へ `SIGTERM` を送信し、録画・エンコード中であっても自動再起動する場合があります。
+- **対処法**:
+    - `/etc/needrestart/conf.d/epgdeck.conf` を作成し、`epgdeck.service` を自動再起動対象から除外してください（手順は [セットアップマニュアル](setup.md) の systemd 項を参照）。
+
 ---
 
 ## 3. 再生・ストリーミングに関する問題

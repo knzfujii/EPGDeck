@@ -53,6 +53,7 @@ export default class LoggerModel implements ILoggerModel {
         bufferSize: 1000,
     };
     private fileStream: rfs.RotatingFileStream | null = null;
+    private activeFileStreamKey: string | null = null;
     private consecutiveFileErrors: number = 0;
     private circuitBreakerOpenUntil: number = 0;
     public maxConsecutiveErrors: number = 3;
@@ -93,21 +94,33 @@ export default class LoggerModel implements ILoggerModel {
      * ファイルストリームの安全な初期化
      */
     private setupFileStream(): void {
-        this.safeDestroyFileStream();
-
         if (!this.config.file?.enabled || !this.config.file.path) {
+            this.safeEndFileStream();
             return;
         }
 
+        const resolvedPath = path.resolve(this.config.file.path);
+        const maxSize = this.config.file.maxSize || 10 * 1024 * 1024;
+        const backups = this.config.file.backups || 5;
+        const streamKey = `${resolvedPath}\0${maxSize}\0${backups}`;
+
+        if (
+            this.fileStream &&
+            !this.fileStream.destroyed &&
+            !this.fileStream.writableEnded &&
+            this.activeFileStreamKey === streamKey
+        ) {
+            return;
+        }
+
+        this.safeEndFileStream();
+
         try {
-            const logDir = path.dirname(this.config.file.path);
-            const logFileName = path.basename(this.config.file.path);
+            const logDir = path.dirname(resolvedPath);
+            const logFileName = path.basename(resolvedPath);
             if (!fs.existsSync(logDir)) {
                 fs.mkdirSync(logDir, { recursive: true });
             }
-
-            const maxSize = this.config.file.maxSize || 10 * 1024 * 1024;
-            const backups = this.config.file.backups || 5;
 
             const stream = rfs.createStream(logFileName, {
                 path: logDir,
@@ -116,22 +129,45 @@ export default class LoggerModel implements ILoggerModel {
             });
 
             stream.on('error', err => {
+                if (stream !== this.fileStream) {
+                    return;
+                }
                 this.handleFileError(err);
             });
 
             this.fileStream = stream;
+            this.activeFileStreamKey = streamKey;
         } catch (err) {
             this.handleFileError(err);
         }
     }
 
     /**
-     * ファイルストリームの安全な破棄
+     * ファイルストリームの安全な終了（設定再読込時に書き込み中バッファをフラッシュして切り替える）
+     */
+    private safeEndFileStream(): void {
+        if (this.fileStream) {
+            const stream = this.fileStream;
+            this.fileStream = null;
+            this.activeFileStreamKey = null;
+            try {
+                stream.removeAllListeners('error');
+                stream.on('error', () => {});
+                stream.end();
+            } catch {
+                // ignore
+            }
+        }
+    }
+
+    /**
+     * ファイルストリームの安全な破棄（異常発生・サーキットブレーカー遮断時）
      */
     private safeDestroyFileStream(): void {
         if (this.fileStream) {
             const stream = this.fileStream;
             this.fileStream = null;
+            this.activeFileStreamKey = null;
             try {
                 stream.removeAllListeners('error');
                 stream.on('error', () => {});
@@ -266,10 +302,14 @@ export default class LoggerModel implements ILoggerModel {
                 }
             }
 
-            if (this.fileStream && !this.fileStream.destroyed) {
+            const targetStream = this.fileStream;
+            if (targetStream && !targetStream.destroyed && !targetStream.writableEnded) {
                 const logLine = `${timeStr} [${levelUpper}] [${this.currentProcess}][${category}] ${formattedMsg}\n`;
                 try {
-                    this.fileStream.write(logLine, err => {
+                    targetStream.write(logLine, err => {
+                        if (targetStream !== this.fileStream) {
+                            return;
+                        }
                         if (err) {
                             this.handleFileError(err);
                         } else {
@@ -277,7 +317,9 @@ export default class LoggerModel implements ILoggerModel {
                         }
                     });
                 } catch (err) {
-                    this.handleFileError(err);
+                    if (targetStream === this.fileStream) {
+                        this.handleFileError(err);
+                    }
                 }
             }
         }
@@ -301,6 +343,7 @@ export default class LoggerModel implements ILoggerModel {
         if (this.fileStream) {
             const stream = this.fileStream;
             this.fileStream = null;
+            this.activeFileStreamKey = null;
             await new Promise<void>(resolve => {
                 try {
                     stream.removeAllListeners('error');

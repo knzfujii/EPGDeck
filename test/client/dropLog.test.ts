@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDropLog } from '../../client/src/lib/utils/dropLog';
+import { hasDropLogFileContent, parseDropLog } from '../../client/src/lib/utils/dropLog';
 
 describe('dropLog utility', () => {
     it('should parse drop log lines with timecode format', () => {
@@ -139,5 +139,17 @@ scrambling (pid: 0x0100, name: MPEG2 VIDEO, time: 2026/09/11 22:50:00, timecode:
     it('should handle empty or invalid content gracefully', () => {
         expect(parseDropLog('')).toEqual([]);
         expect(parseDropLog('just random text')).toEqual([]);
+    });
+
+    it('hasDropLogFileContent should return false when all counts are zero or absent', () => {
+        expect(hasDropLogFileContent(undefined)).toBe(false);
+        expect(hasDropLogFileContent(null)).toBe(false);
+        expect(hasDropLogFileContent({ dropCnt: 0, errorCnt: 0, scramblingCnt: 0 })).toBe(false);
+    });
+
+    it('hasDropLogFileContent should return true when any count is positive', () => {
+        expect(hasDropLogFileContent({ dropCnt: 1, errorCnt: 0, scramblingCnt: 0 })).toBe(true);
+        expect(hasDropLogFileContent({ dropCnt: 0, errorCnt: 2, scramblingCnt: 0 })).toBe(true);
+        expect(hasDropLogFileContent({ dropCnt: 0, errorCnt: 0, scramblingCnt: 3 })).toBe(true);
     });
 });

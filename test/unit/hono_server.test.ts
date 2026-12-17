@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import createHonoApp from '../../src/model/service/hono/createHonoApp.js';
 import IConfigFile from '../../src/model/IConfigFile.js';
 import ILogger from '../../src/model/ILogger.js';
@@ -123,5 +123,24 @@ describe('Hono Server Endpoints', () => {
         expect(res.status).toBe(200);
         const html = await res.text();
         expect(html.toLowerCase()).toContain('<!doctype html>');
+    });
+
+    it('logs 404 and other 4xx responses at warn level', async () => {
+        const spyLog: ILogger = {
+            system: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
+            access: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
+            stream: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
+            encode: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
+        } as any;
+        const spyApp = createHonoApp(dummyConfig, spyLog);
+
+        const notFoundRes = await spyApp.request('/assets/nonexistent-file.js');
+        expect(notFoundRes.status).toBe(404);
+        expect(spyLog.access.warn).toHaveBeenCalledWith(expect.stringContaining('GET /assets/nonexistent-file.js 404'));
+        expect(spyLog.access.info).not.toHaveBeenCalled();
+
+        const badReqRes = await spyApp.request('/api/dropLogs/invalid-id');
+        expect(badReqRes.status).toBe(400);
+        expect(spyLog.access.warn).toHaveBeenCalledWith(expect.stringContaining('GET /api/dropLogs/invalid-id 400'));
     });
 });

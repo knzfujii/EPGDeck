@@ -22,7 +22,7 @@
         getTotalVideoFileSize,
         getTopMp4File,
     } from '../lib/utils/video';
-    import { parseDropLog, getDropCategoryLabel, type DropMarker } from '../lib/utils/dropLog';
+    import { parseDropLog, getDropCategoryLabel, hasDropLogFileContent, type DropMarker } from '../lib/utils/dropLog';
     import { openWithExternalPlayer, isMobileOrTabletDevice } from '../lib/utils/urlScheme';
     import VideoPlayer from '../lib/components/video/VideoPlayer.svelte';
     import StreamSelectModal, { type StreamSelectPlayParams } from '../lib/components/video/StreamSelectModal.svelte';
@@ -380,7 +380,7 @@
         isHls = false;
         isPlaying = true;
         isPreparingStream = false;
-        if (recorded?.dropLogFile?.id && dropMarkers.length === 0) {
+        if (recorded?.dropLogFile?.id && hasDropLogFileContent(recorded.dropLogFile) && dropMarkers.length === 0) {
             void fetchDropMarkersForPlayer(recorded.dropLogFile.id, recorded.startAt);
         }
     }
@@ -391,7 +391,7 @@
         vttSrc = undefined;
         currentStreamMode = mode;
         isPlaying = true;
-        if (recorded?.dropLogFile?.id && dropMarkers.length === 0) {
+        if (recorded?.dropLogFile?.id && hasDropLogFileContent(recorded.dropLogFile) && dropMarkers.length === 0) {
             void fetchDropMarkersForPlayer(recorded.dropLogFile.id, recorded.startAt);
         }
 
@@ -764,12 +764,7 @@
         isDropLogModalOpen = true;
         dropLogContent = null;
 
-        const isZero =
-            recorded.dropLogFile.dropCnt === 0 &&
-            recorded.dropLogFile.errorCnt === 0 &&
-            recorded.dropLogFile.scramblingCnt === 0;
-
-        if (isZero) {
+        if (!hasDropLogFileContent(recorded.dropLogFile)) {
             // ドロップ0件の場合はログ実ファイルが生成/保持されないためAPIを取得しない
             return;
         }

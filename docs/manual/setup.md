@@ -93,6 +93,19 @@ Linux 環境では、OS ネイティブの **systemd** を利用して自動起�
    $ sudo systemctl stop epgdeck
    ```
 
+4. **自動再起動からの除外設定（Ubuntu / Debian 環境で推奨）**:
+   Ubuntu 等では `unattended-upgrade` によるシステムライブラリ更新時、`needrestart` がデフォルトで systemd サービスを自動再起動します。録画・エンコード中に自動再起動が走ると録画の途中分断やエンコード中断が発生するため、`epgdeck.service` を自動再起動対象から除外してください。
+
+   ```bash
+   $ sudo tee /etc/needrestart/conf.d/epgdeck.conf << 'EOF'
+   # Prevent automatic restart of EPGDeck during unattended-upgrades / apt upgrades
+   # to avoid interrupting active recordings or encodes.
+   $nrconf{override_rc}{qr(^epgdeck(\.service)?$)} = 0;
+   EOF
+   ```
+
+   除外後は自動再起動が抑止されるため、ライブラリ更新後の再起動は録画のない時間帯に `sudo systemctl restart epgdeck` で実施してください。
+
 ### 3. 24365 連続稼働（コンテナ環境: Docker を利用）
 
 Docker Compose を利用してコンテナとして運用する場合の手順です。

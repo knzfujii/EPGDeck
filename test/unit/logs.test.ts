@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import LoggerModel from '../../src/model/LoggerModel.js';
 import LogManageModel from '../../src/model/service/log/LogManageModel.js';
 import { LogEntry } from '../../src/model/ILogger.js';
@@ -217,6 +217,57 @@ describe('Logger & LogManageModel Tests', () => {
         }
         if (fs.existsSync(testDir)) {
             fs.rmdirSync(testDir);
+        }
+    });
+
+    it('LoggerModel should not emit write-after-destroy errors when re-initialized after immediate write', async () => {
+        const fs = await import('fs');
+        const path = await import('path');
+        const testDir = `/tmp/epgdeck_test_reinit_${Date.now()}`;
+        const logPathA = path.join(testDir, 'a.log');
+        const logPathB = path.join(testDir, 'b.log');
+
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const loggerModel = new LoggerModel();
+
+        try {
+            // 1. 同一ファイル設定での再初期化時はストリームを再利用しエラーを出さない
+            loggerModel.initialize('Operator', {
+                level: 'info',
+                console: false,
+                file: { enabled: true, path: logPathA, maxSize: 1024 * 1024, backups: 3 },
+            });
+            const initialStream = (loggerModel as any).fileStream;
+            loggerModel.getLogger().system.info('config.yml read success');
+
+            loggerModel.initialize('Operator', {
+                level: 'info',
+                console: false,
+                file: { enabled: true, path: logPathA, maxSize: 1024 * 1024, backups: 3 },
+            });
+            expect((loggerModel as any).fileStream).toBe(initialStream);
+            loggerModel.getLogger().system.info('check mirakurun');
+
+            // 2. 別パスへの切り替え時も書き込み中の旧ストリームを安全に終了しエラーを出さない
+            loggerModel.initialize('Operator', {
+                level: 'info',
+                console: false,
+                file: { enabled: true, path: logPathB, maxSize: 1024 * 1024, backups: 3 },
+            });
+            expect((loggerModel as any).fileStream).not.toBe(initialStream);
+            loggerModel.getLogger().system.info('switched path message');
+
+            await loggerModel.close();
+            // 旧ストリームの end() 完了を待機
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+            expect(fs.readFileSync(logPathA, 'utf-8')).toContain('config.yml read success');
+            expect(fs.readFileSync(logPathA, 'utf-8')).toContain('check mirakurun');
+            expect(fs.readFileSync(logPathB, 'utf-8')).toContain('switched path message');
+        } finally {
+            consoleErrorSpy.mockRestore();
+            fs.rmSync(testDir, { recursive: true, force: true });
         }
     });
 });

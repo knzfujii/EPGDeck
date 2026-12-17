@@ -10,6 +10,21 @@ export interface DropMarker {
     description: string;
 }
 
+export interface DropLogSummary {
+    errorCnt: number;
+    dropCnt: number;
+    scramblingCnt: number;
+}
+
+/**
+ * ドロップ・エラー・スクランブルのいずれかが 1 件以上発生しているかを返す。
+ * すべて 0 件の場合はバックエンド側で実ログファイルが削除・非保持となるため API 取得不要。
+ */
+export function hasDropLogFileContent(dropLogFile?: DropLogSummary | null): boolean {
+    if (!dropLogFile) return false;
+    return dropLogFile.dropCnt > 0 || dropLogFile.errorCnt > 0 || dropLogFile.scramblingCnt > 0;
+}
+
 export function getDropCategoryLabel(category: DropCategory): string {
     switch (category) {
         case 'video':

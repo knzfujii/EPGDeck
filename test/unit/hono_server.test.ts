@@ -125,7 +125,7 @@ describe('Hono Server Endpoints', () => {
         expect(html.toLowerCase()).toContain('<!doctype html>');
     });
 
-    it('logs 404 responses at info level and other 4xx responses at warn level', async () => {
+    it('logs 404 and other 4xx responses at warn level', async () => {
         const spyLog: ILogger = {
             system: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
             access: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), fatal: vi.fn() },
@@ -136,8 +136,8 @@ describe('Hono Server Endpoints', () => {
 
         const notFoundRes = await spyApp.request('/assets/nonexistent-file.js');
         expect(notFoundRes.status).toBe(404);
-        expect(spyLog.access.info).toHaveBeenCalledWith(expect.stringContaining('GET /assets/nonexistent-file.js 404'));
-        expect(spyLog.access.warn).not.toHaveBeenCalled();
+        expect(spyLog.access.warn).toHaveBeenCalledWith(expect.stringContaining('GET /assets/nonexistent-file.js 404'));
+        expect(spyLog.access.info).not.toHaveBeenCalled();
 
         const badReqRes = await spyApp.request('/api/dropLogs/invalid-id');
         expect(badReqRes.status).toBe(400);

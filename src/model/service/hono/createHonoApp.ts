@@ -32,8 +32,8 @@ export const createHonoApp = (config: IConfigFile, log: ILogger): Hono => {
             if (status >= 500) {
                 log.access.error(message);
             } else if (status >= 400) {
-                // 403 (権限なし・閲覧専用モード遮断) および 404 (未存在リソース参照) は想定内のクライアント応答のため info
-                if (status === 403 || status === 404) {
+                // 403 (権限なし・閲覧専用モード遮断) は想定内のアクセス制御結果のため info
+                if (status === 403) {
                     log.access.info(message);
                 } else {
                     log.access.warn(message);

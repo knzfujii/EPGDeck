@@ -379,7 +379,7 @@ describe('Hono REST API Integration Tests', () => {
         accessLogs.length = 0;
         const res = await app.request('/api/videos/2/vtt');
         expect(res.status).toBe(404);
-        expect(accessLogs.some(log => log.level === 'info' && log.msg.startsWith('GET /api/videos/2/vtt 404'))).toBe(
+        expect(accessLogs.some(log => log.level === 'warn' && log.msg.startsWith('GET /api/videos/2/vtt 404'))).toBe(
             true,
         );
     });

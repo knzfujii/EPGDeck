@@ -35,7 +35,7 @@ EPGDeck では以下の 18 系統の API ルートを提供しています：
 | `/api/dropLogs` | ドロップログ詳細 | ドロップログ実ファイルの詳細テキスト取得（`/:dropLogFileId`） |
 | `/api/thumbnails` | サムネイル管理 | サムネイル画像取得、任意秒数での再作成、欠損一括自己修復、クリーンアップ |
 | `/api/streams` | ライブ・録画配信 | HLS / M2TS / M2TS-LL ストリーミング開始・停止、配信情報 |
-| `/api/encode` | エンコード管理 | ジョブキュー一覧、手動エンコード投入、ジョブキャンセル |
+| `/api/encode` | エンコード管理 | 実行中・待機キュー・直近の完了（最大10件）一覧、手動エンコード投入、ジョブキャンセル |
 | `/api/storages` | ストレージ情報 | 録画保存先ディスクの空き容量・総容量情報 |
 | `/api/tags` | 録画タグ管理 | タグ一覧、タグ作成・編集・削除 |
 | `/api/iptv` | 外部 IPTV 連携 | M3U プレイリスト、XMLTV 番組表データ配信 |
@@ -286,3 +286,15 @@ const createRes = await api.reserves.$post({
 | `GET` | `/api/videos/:videoFileId` | 録画動画ファイルの直接ストリーミング再生 / ダウンロード | クエリ: `token` (管理者トークン)。レスポンス: `video/mp4` 等のバイナリ |
 | `GET` | `/api/videos/:videoFileId/vtt` | 動画（MP4 等）からオンデマンドで WebVTT 字幕を抽出・配信 | 内部で FFmpeg パイプ抽出＋インメモリ LRU キャッシュ（100件）によりファイルレスで即座に応答。レスポンス: `text/vtt` |
 | `GET` | `/api/videos/:videoFileId/duration` | 動画ファイルの実生時間（秒）を取得 | レスポンス: `{ "duration": number }` |
+
+---
+
+## エンコード管理 API (`/api/encode`)
+
+エンコードジョブの実行状況・待機キュー・直近完了履歴の取得とジョブ制御を行う API です。
+
+| メソッド | パス | 説明 | 主なパラメータ / レスポンス |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/encode` | 実行中・待機キュー・直近の完了（最新最大10件）を取得 | クエリ: `isHalfWidth` (半角変換フラグ)。レスポンス: `EncodeInfo` (`runningItems`, `waitItems`, `finishedItems`) |
+| `POST` | `/api/encode` | 手動エンコードジョブをキューに追加 | ボディ: `AddManualEncodeProgramOption`。レスポンス: `{ "encodeId": number }` (201 Created) |
+| `DELETE` | `/api/encode/:encodeId` | 指定ジョブのエンコードをキャンセル | レスポンス: `{ "code": 200 }` |

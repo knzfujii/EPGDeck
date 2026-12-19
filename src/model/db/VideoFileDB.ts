@@ -1,4 +1,4 @@
-import { and, eq, like } from 'drizzle-orm';
+import { and, desc, eq, like } from 'drizzle-orm';
 import * as apid from '../../../api.js';
 import VideoFile from '../../db/entities/VideoFile.js';
 import IPromiseRetry from '../IPromiseRetry.js';
@@ -142,6 +142,37 @@ export default class VideoFileDB implements IVideoFileDB {
         return await this.promiseRetry.run(async () => {
             const { db, schema } = client;
             const rows = await (db as any).select().from(schema.videoFiles);
+            return rows.map((r: any) => this.toEntity(r));
+        });
+    }
+
+    /**
+     * 最新のエンコード済みビデオファイルを取得（有効な録画に紐づくレコードのみ）
+     */
+    public async findRecentEncoded(limit: number): Promise<VideoFile[]> {
+        if (limit <= 0) {
+            return [];
+        }
+
+        const client = this.drizzleOp.getDB();
+
+        return await this.promiseRetry.run(async () => {
+            const { db, schema } = client;
+            const rows = await (db as any)
+                .select({
+                    id: schema.videoFiles.id,
+                    parentDirectoryName: schema.videoFiles.parentDirectoryName,
+                    filePath: schema.videoFiles.filePath,
+                    type: schema.videoFiles.type,
+                    name: schema.videoFiles.name,
+                    size: schema.videoFiles.size,
+                    recordedId: schema.videoFiles.recordedId,
+                })
+                .from(schema.videoFiles)
+                .innerJoin(schema.recorded, eq(schema.videoFiles.recordedId, schema.recorded.id))
+                .where(eq(schema.videoFiles.type, 'encoded'))
+                .orderBy(desc(schema.videoFiles.id))
+                .limit(limit);
             return rows.map((r: any) => this.toEntity(r));
         });
     }

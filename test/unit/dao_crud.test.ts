@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as sqliteSchema from '../../src/db/schema/sqlite/index.js';
 import Recorded from '../../src/db/entities/Recorded.js';
 import Reserve from '../../src/db/entities/Reserve.js';
+import VideoFile from '../../src/db/entities/VideoFile.js';
 import RecordedDB from '../../src/model/db/RecordedDB.js';
 import ReserveDB from '../../src/model/db/ReserveDB.js';
 import RuleDB from '../../src/model/db/RuleDB.js';
 import ChannelDB from '../../src/model/db/ChannelDB.js';
+import VideoFileDB from '../../src/model/db/VideoFileDB.js';
 import IDrizzleOperator from '../../src/model/db/IDrizzleOperator.js';
 import IPromiseRetry from '../../src/model/IPromiseRetry.js';
 import * as apid from '../../api.js';
@@ -19,6 +21,7 @@ describe('Drizzle ORM DAO CRUD & Query Operations Tests', () => {
     let reserveDB: ReserveDB;
     let ruleDB: RuleDB;
     let channelDB: ChannelDB;
+    let videoFileDB: VideoFileDB;
 
     const dummyRetry: IPromiseRetry = {
         run: async <T>(fn: () => Promise<T>) => await fn(),
@@ -259,6 +262,7 @@ describe('Drizzle ORM DAO CRUD & Query Operations Tests', () => {
         reserveDB = new ReserveDB(dummyDrizzleOp, dummyRetry);
         ruleDB = new RuleDB(dummyDrizzleOp, dummyRetry);
         channelDB = new ChannelDB(dummyConfigModel, dummyDrizzleOp, dummyRetry);
+        videoFileDB = new VideoFileDB(dummyDrizzleOp, dummyRetry);
     });
 
     describe('ChannelDB', () => {
@@ -600,6 +604,67 @@ describe('Drizzle ORM DAO CRUD & Query Operations Tests', () => {
 
             const keywords = await ruleDB.findKeyword({});
             expect(keywords.map(k => k.id)).toEqual([id2, id4, id1, id5, id3]);
+        });
+    });
+
+    describe('VideoFileDB', () => {
+        it('returns recent encoded files in descending id order excluding ts and orphaned records', async () => {
+            const createRecorded = async (name: string): Promise<number> => {
+                const rec = new Recorded();
+                rec.channelId = 1001;
+                rec.isProtected = false;
+                rec.startAt = 1700000000000;
+                rec.endAt = 1700003600000;
+                rec.duration = 3600000;
+                rec.name = name;
+                rec.halfWidthName = name;
+                rec.isRecording = false;
+                return await recordedDB.insertOnce(rec);
+            };
+
+            const insertVideo = async (
+                recordedId: number,
+                type: apid.VideoFileType,
+                name: string,
+                filePath: string,
+                size: number,
+            ): Promise<number> => {
+                const vf = new VideoFile();
+                vf.recordedId = recordedId;
+                vf.parentDirectoryName = 'recorded';
+                vf.filePath = filePath;
+                vf.type = type;
+                vf.name = name;
+                vf.size = size;
+                return await videoFileDB.insertOnce(vf);
+            };
+
+            const recIds: number[] = [];
+            for (let i = 1; i <= 12; i++) {
+                recIds.push(await createRecorded(`Program ${i}`));
+            }
+
+            // TS ファイルは除外されること
+            await insertVideo(recIds[0], 'ts', 'TS', 'prog1.m2ts', 5000000);
+
+            const encodedIds: number[] = [];
+            for (let i = 0; i < 12; i++) {
+                encodedIds.push(
+                    await insertVideo(recIds[i], 'encoded', `H.265_${i + 1}`, `prog${i + 1}.mp4`, (i + 1) * 1000),
+                );
+            }
+
+            // 存在しない recordedId に紐づく孤立レコードは除外されること
+            await insertVideo(999999, 'encoded', 'Orphaned', 'orphan.mp4', 9999);
+
+            const recent = await videoFileDB.findRecentEncoded(10);
+            expect(recent).toHaveLength(10);
+            expect(recent.map(v => v.id)).toEqual(encodedIds.slice(-10).reverse());
+            expect(recent[0].name).toBe('H.265_12');
+            expect(recent[0].size).toBe(12000);
+            expect(recent[0].recordedId).toBe(recIds[11]);
+
+            expect(await videoFileDB.findRecentEncoded(0)).toEqual([]);
         });
     });
 });

@@ -70,6 +70,9 @@ EPGDeck の今後の機能追加、UX 改善、パフォーマンス最適化、
   - Drizzle 推論型（`$inferSelect` / `$inferInsert`）を活用し、DAO 層の `(db as any)` と手動 `toEntity`（boolean 変換）を段階的に削減
 - [ ] **フロントエンドの巨大コンポーネント（God Component）の関心事分離 (Phase 3)**
   - `RuleEdit.svelte` (2,149 行)、`RecordedDetail.svelte` (1,310 行) 等の巨大画面からモーダル・フォーム部品をサブコンポーネントへ分割し、ロジックを Svelte 5 Runes クラス（`*.svelte.ts`）に外出し
+- [ ] **Mirakurun クライアントの軽量自前化（`mirakurun` 本体パッケージ依存の切り離し）**
+  - EPGDeck が実際に利用しているのは `Client` と API 型定義（`api.js`）のみである一方、`mirakurun` 本体（`express`, `redoc`, `jsonrpc2-ws`, `koffi` 等）が本番依存に含まれている
+  - 最小限の HTTP / Unix ソケットクライアントおよび型定義へ切り出すことで、本番コンテナの大幅な軽量化と推移的依存脆弱性（`jsonrpc2-ws` 経由の `uuid` 等）の根本解消を目指す
 
 ---
 

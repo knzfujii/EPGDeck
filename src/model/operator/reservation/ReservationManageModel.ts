@@ -1811,10 +1811,14 @@ class ReservationManageModel implements IReservationManageModel {
             return null;
         }
 
-        // 非ルール予約であれば ProgramId を返し、そうでなければ ProgramId に競合、重複、スキップ情報を追加して返す
-        return re.ruleId === null
-            ? re.programId.toString(10)
-            : `${re.programId.toString(10)}-${re.isConflict}-${re.isOverlap}-${re.isSkip}`;
+        // アクティブ予約（個別予約・ルール予約共通、isConflict は後段で再評価するため含めない）は
+        // 同一 programId で1件に集約する
+        if (!re.isSkip && !re.isOverlap) {
+            return re.programId.toString(10);
+        }
+
+        // スキップ・重複予約は別ルールによる救済録画を阻害しないようステータス別に分離する
+        return `${re.programId.toString(10)}-${re.isOverlap}-${re.isSkip}`;
     }
 }
 

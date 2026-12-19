@@ -4,6 +4,8 @@
 import api from '../apiClient.js';
 
 export interface ReserveLike {
+    id?: number;
+    ruleId?: number | null;
     programId?: number | null;
     channelId: number;
     startAt: number;
@@ -14,6 +16,8 @@ export interface ReserveLike {
 }
 
 export interface RecordingLike {
+    reserveId?: number | null;
+    ruleId?: number | null;
     programId?: number | null;
     channelId?: number;
     startAt?: number;
@@ -23,9 +27,10 @@ export interface RecordingLike {
 /**
  * 予約が現在録画中かどうかを判定する
  *
- * 1. 録画中リスト（/api/recording）に一致するプロセスが存在する場合は true
- * 2. 一致しない場合、時間帯（startAt <= now < endAt）かつ
- *    競合(isConflict)・重複(isOverlap)・スキップ(isSkip)でない場合に true
+ * 1. 競合(isConflict)・重複(isOverlap)・スキップ(isSkip)枠は常に false
+ * 2. 録画中リスト（/api/recording）に一致するプロセスが存在する場合は true
+ *    （双方に予約IDがある場合は reserveId で 1対1 照合）
+ * 3. 一致しない場合、時間帯（startAt <= now < endAt）内であれば true
  *
  * @param reserve 判定対象の予約情報
  * @param recordingList 現在録画中の番組リスト
@@ -36,27 +41,31 @@ export function isReserveCurrentlyRecording(
     recordingList?: RecordingLike[] | null,
     now: number = Date.now(),
 ): boolean {
+    // 競合（チューナー不足）、重複無効、手動スキップは録画されない
+    if (reserve.isConflict || reserve.isOverlap || reserve.isSkip) {
+        return false;
+    }
+
     if (recordingList && recordingList.length > 0) {
-        const isMatched = recordingList.some(
-            rec =>
+        const isMatched = recordingList.some(rec => {
+            if (reserve.id != null && rec.reserveId != null) {
+                return rec.reserveId === reserve.id;
+            }
+            return (
                 (rec.programId != null && reserve.programId != null && rec.programId === reserve.programId) ||
                 (rec.channelId === reserve.channelId &&
                     rec.startAt != null &&
                     rec.endAt != null &&
                     Math.abs(rec.startAt - reserve.startAt) < 60000 &&
-                    Math.abs(rec.endAt - reserve.endAt) < 60000),
-        );
+                    Math.abs(rec.endAt - reserve.endAt) < 60000)
+            );
+        });
         if (isMatched) {
             return true;
         }
     }
 
     // 録画リストに一致しない場合のフォールバック（時間帯判定）
-    // 競合（チューナー不足）、重複無効、手動スキップは録画されない
-    if (reserve.isConflict || reserve.isOverlap || reserve.isSkip) {
-        return false;
-    }
-
     return reserve.startAt <= now && now < reserve.endAt;
 }
 

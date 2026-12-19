@@ -443,4 +443,122 @@ describe('ReservationManageModel Conflict & Tuner Allocation Tests', () => {
             }),
         );
     });
+
+    describe('same programId deduplication', () => {
+        it('deduplicates active rule reservation when manual reservation already exists for the same programId', () => {
+            const model = createModel();
+            model.setTuners([mockTuner(0, 'GR_0', ['GR']), mockTuner(1, 'GR_1', ['GR'])]);
+
+            const now = Date.now();
+            const manualReserve = new Reserve();
+            manualReserve.id = 24314;
+            manualReserve.ruleId = null;
+            manualReserve.programId = 327390104851724;
+            manualReserve.channelId = 3273901048;
+            manualReserve.channelType = 'GR';
+            manualReserve.channel = '22';
+            manualReserve.startAt = now + 100000;
+            manualReserve.endAt = now + 100000 + 3600000;
+            manualReserve.isConflict = false;
+            manualReserve.isOverlap = false;
+            manualReserve.isSkip = false;
+
+            const ruleReserve = new Reserve();
+            ruleReserve.ruleId = 25;
+            ruleReserve.priority = 10;
+            ruleReserve.programId = 327390104851724;
+            ruleReserve.channelId = 3273901048;
+            ruleReserve.channelType = 'GR';
+            ruleReserve.channel = '22';
+            ruleReserve.startAt = now + 100000;
+            ruleReserve.endAt = now + 100000 + 3600000;
+            ruleReserve.isConflict = false;
+            ruleReserve.isOverlap = false;
+            ruleReserve.isSkip = false;
+
+            const evaluated = (model as any).createReserves([ruleReserve, manualReserve]);
+            expect(evaluated).toHaveLength(1);
+            expect(evaluated[0].id).toBe(24314);
+            expect(evaluated[0].ruleId).toBeNull();
+        });
+
+        it('deduplicates active rule reservations for the same programId regardless of prior isConflict state', () => {
+            const model = createModel();
+            model.setTuners([mockTuner(0, 'GR_0', ['GR'])]);
+
+            const now = Date.now();
+            const existingConflicted = new Reserve();
+            existingConflicted.id = 401;
+            existingConflicted.ruleId = 1;
+            existingConflicted.priority = 8;
+            existingConflicted.programId = 90001;
+            existingConflicted.channelId = 1;
+            existingConflicted.channelType = 'GR';
+            existingConflicted.channel = '27';
+            existingConflicted.startAt = now + 100000;
+            existingConflicted.endAt = now + 100000 + 3600000;
+            existingConflicted.isConflict = true;
+            existingConflicted.isOverlap = false;
+            existingConflicted.isSkip = false;
+
+            const candidateRule = new Reserve();
+            candidateRule.ruleId = 2;
+            candidateRule.priority = 5;
+            candidateRule.programId = 90001;
+            candidateRule.channelId = 1;
+            candidateRule.channelType = 'GR';
+            candidateRule.channel = '27';
+            candidateRule.startAt = now + 100000;
+            candidateRule.endAt = now + 100000 + 3600000;
+            candidateRule.isConflict = false;
+            candidateRule.isOverlap = false;
+            candidateRule.isSkip = false;
+
+            const evaluated = (model as any).createReserves([candidateRule, existingConflicted]);
+            expect(evaluated).toHaveLength(1);
+            expect(evaluated[0].id).toBe(401);
+            expect(evaluated[0].ruleId).toBe(1);
+            expect(evaluated[0].isConflict).toBe(false);
+        });
+
+        it('preserves rescue recording by another active rule when higher-priority rule is overlap or skipped', () => {
+            const model = createModel();
+            model.setTuners([mockTuner(0, 'GR_0', ['GR'])]);
+
+            const now = Date.now();
+            const overlapRule = new Reserve();
+            overlapRule.id = 501;
+            overlapRule.ruleId = 36;
+            overlapRule.priority = 10;
+            overlapRule.programId = 90002;
+            overlapRule.channelId = 1;
+            overlapRule.channelType = 'GR';
+            overlapRule.channel = '27';
+            overlapRule.startAt = now + 100000;
+            overlapRule.endAt = now + 100000 + 3600000;
+            overlapRule.isConflict = false;
+            overlapRule.isOverlap = true;
+            overlapRule.isSkip = false;
+
+            const rescueRule = new Reserve();
+            rescueRule.id = 502;
+            rescueRule.ruleId = 51;
+            rescueRule.priority = 5;
+            rescueRule.programId = 90002;
+            rescueRule.channelId = 1;
+            rescueRule.channelType = 'GR';
+            rescueRule.channel = '27';
+            rescueRule.startAt = now + 100000;
+            rescueRule.endAt = now + 100000 + 3600000;
+            rescueRule.isConflict = false;
+            rescueRule.isOverlap = false;
+            rescueRule.isSkip = false;
+
+            const evaluated = (model as any).createReserves([overlapRule, rescueRule]);
+            expect(evaluated).toHaveLength(2);
+            expect(evaluated.find((r: Reserve) => r.ruleId === 36)?.isOverlap).toBe(true);
+            expect(evaluated.find((r: Reserve) => r.ruleId === 51)?.isOverlap).toBe(false);
+            expect(evaluated.find((r: Reserve) => r.ruleId === 51)?.isConflict).toBe(false);
+        });
+    });
 });

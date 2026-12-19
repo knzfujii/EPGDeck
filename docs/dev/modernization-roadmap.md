@@ -412,5 +412,23 @@ flowchart TD
 | **EPG / 放送局DB更新** | `INFO` (生オブジェクト) | `INFO` (1行サマリー) | 生オブジェクトを DEBUG 化し、件数・変更内訳サマリーを1行出力 |
 | **サムネイル個別削除 / キュー投入** | `INFO` | `DEBUG` | 全体完了ログ（INFO）は維持しつつ個別ファイル削除や投入を抑制 |
 
+#### 3.17 同一番組予約の重複排除キー統一と録画中判定の厳格化 (ADR)
+> **ステータス**: 実装完了
+
+- **対象ファイル**: `src/model/operator/reservation/ReservationManageModel.ts`, `src/model/api/RecordedItemUtil.ts`, `api.d.ts`, `client/src/lib/utils/recording.ts`, `test/unit/reservation_conflict.test.ts`, `test/unit/recorded_item_util.test.ts`, `test/client/recording.test.ts`
+- **Why (意思決定理由と背景)**:
+  1. **個別予約とルール予約のキー形式統一**:
+     - `getRuleProgramIdKey()` で個別予約（`${programId}`）と通常ルール予約（`${programId}-${isConflict}-${isOverlap}-${isSkip}`）のキー形式が異なっていたため、個別予約が先行する番組へ後からルール予約がマッチすると重複排除をすり抜けて同時二重録画が発生していた。
+     - `!isSkip && !isOverlap` のアクティブ予約は個別・ルール共通で `${programId}` キーに統一し、`isConflict`（後段の平面走査法で再評価される結果フラグ）をキーから除外。
+  2. **別ルール救済録画の維持**:
+     - `sortReserve()` は `isSkip` / `isOverlap` を見ずに優先度順へ並べるため、単純に全予約を `${programId}` のみで排他すると、高優先度ルールが `isOverlap: true` / `isSkip: true` の際に低優先度ルールの救済録画まで消滅する。
+     - そのため `isSkip` または `isOverlap` の枠は `${programId}-${isOverlap}-${isSkip}` へ分離して維持する。
+  3. **UI 録画中判定の除外優先と `reserveId` 1対1照合**:
+     - `isReserveCurrentlyRecording()` で `recordingList` の `programId` 一致を `isSkip` / `isOverlap` / `isConflict` の除外判定より先に評価していたため、同一番組を別予約が録画中だと停止済み・重複・競合枠まで「録画中」と誤表示されていた。
+     - 除外判定を最優先に前出しするとともに、`RecordedItem` に `reserveId` を含めて双方に ID がある場合は `reserveId` で 1 対 1 照合する設計へ統一。
+- **設計制約**:
+  - `getRuleProgramIdKey()` に `isConflict` や `ruleId === null` 分岐を戻さないこと、および `isSkip` / `isOverlap` 枠をアクティブ予約と同一キーにして救済録画を壊さないこと。
+  - `isReserveCurrentlyRecording()` の `isConflict` / `isOverlap` / `isSkip` 除外判定を `recordingList` 照合より後ろへ戻さないこと。
+
 
 

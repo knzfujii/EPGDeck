@@ -76,6 +76,41 @@ describe('recording utility', () => {
             ];
             expect(isReserveCurrentlyRecording(reserveWithoutProgramId, recordingList, 500000)).toBe(false);
         });
+
+        it('returns false for skipped, overlapped, or conflicted reserve even when same programId is recording by another reserve', () => {
+            const recordingList: RecordingLike[] = [
+                {
+                    reserveId: 24314,
+                    programId: 1001,
+                    channelId: 10,
+                    startAt: 1000000,
+                    endAt: 2000000,
+                },
+            ];
+            expect(
+                isReserveCurrentlyRecording({ ...baseReserve, id: 24334, isSkip: true }, recordingList, 1500000),
+            ).toBe(false);
+            expect(
+                isReserveCurrentlyRecording({ ...baseReserve, id: 24335, isOverlap: true }, recordingList, 1500000),
+            ).toBe(false);
+            expect(
+                isReserveCurrentlyRecording({ ...baseReserve, id: 24336, isConflict: true }, recordingList, 1500000),
+            ).toBe(false);
+        });
+
+        it('matches strictly by reserveId when both reserve.id and rec.reserveId are present', () => {
+            const recordingList: RecordingLike[] = [
+                {
+                    reserveId: 24314,
+                    programId: 1001,
+                    channelId: 10,
+                    startAt: 1000000,
+                    endAt: 2000000,
+                },
+            ];
+            expect(isReserveCurrentlyRecording({ ...baseReserve, id: 24314 }, recordingList, 500000)).toBe(true);
+            expect(isReserveCurrentlyRecording({ ...baseReserve, id: 24334 }, recordingList, 500000)).toBe(false);
+        });
     });
 
     describe('fallback to time-based detection', () => {

@@ -652,6 +652,7 @@ export interface ScheduleSearchOption {
 export interface EncodeInfo {
     runningItems: EncodeProgramItem[]; // エンコード中
     waitItems: EncodeProgramItem[]; // エンコード待ち
+    finishedItems: EncodedProgramItem[]; // 直近の完了（最新最大10件）
 }
 
 export interface EncodeProgramItem {
@@ -660,6 +661,13 @@ export interface EncodeProgramItem {
     recorded: RecordedItem;
     percent?: number;
     log?: string;
+}
+
+export interface EncodedProgramItem {
+    videoFileId: VideoFileId;
+    mode: string;
+    size: number;
+    recorded: RecordedItem;
 }
 
 /**

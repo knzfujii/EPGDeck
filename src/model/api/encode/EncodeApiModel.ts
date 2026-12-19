@@ -8,6 +8,8 @@ import IRecordedItemUtil from '../IRecordedItemUtil.js';
 import IEncodeApiModel from './IEncodeApiModel.js';
 
 export default class EncodeApiModel implements IEncodeApiModel {
+    public static readonly RECENT_ENCODED_LIMIT = 10;
+
     private encodeManage: IEncodeManageModel;
     private videoFileDB: IVideoFileDB;
     private recordedDB: IRecordedDB;
@@ -32,10 +34,13 @@ export default class EncodeApiModel implements IEncodeApiModel {
      */
     public async getAll(isHalfWidth: boolean): Promise<apid.EncodeInfo> {
         const info = this.encodeManage.getEncodeInfo();
-        if (info.runningQueue.length === 0 && info.waitQueue.length === 0) {
+        const recentEncoded = await this.videoFileDB.findRecentEncoded(EncodeApiModel.RECENT_ENCODED_LIMIT);
+
+        if (info.runningQueue.length === 0 && info.waitQueue.length === 0 && recentEncoded.length === 0) {
             return {
                 runningItems: [],
                 waitItems: [],
+                finishedItems: [],
             };
         }
 
@@ -46,6 +51,9 @@ export default class EncodeApiModel implements IEncodeApiModel {
         }
         for (const i of info.waitQueue) {
             recordedIds.push(i.recordedId);
+        }
+        for (const v of recentEncoded) {
+            recordedIds.push(v.recordedId);
         }
         // 重複削除
         recordedIds = Array.from(new Set(recordedIds));
@@ -61,6 +69,7 @@ export default class EncodeApiModel implements IEncodeApiModel {
         const result: apid.EncodeInfo = {
             runningItems: [],
             waitItems: [],
+            finishedItems: [],
         };
 
         // エンコード中
@@ -70,16 +79,16 @@ export default class EncodeApiModel implements IEncodeApiModel {
                 continue;
             }
 
-            const info: apid.EncodeProgramItem = {
+            const item: apid.EncodeProgramItem = {
                 id: i.id,
                 mode: i.mode,
                 recorded: this.recordedItemUtil.convertRecordedToRecordedItem(recordedItem, isHalfWidth, {}),
             };
             if (typeof i.percent !== 'undefined' && typeof i.log !== 'undefined') {
-                info.percent = i.percent;
-                info.log = i.log;
+                item.percent = i.percent;
+                item.log = i.log;
             }
-            result.runningItems.push(info);
+            result.runningItems.push(item);
         }
 
         // エンコード待ち
@@ -92,6 +101,21 @@ export default class EncodeApiModel implements IEncodeApiModel {
             result.waitItems.push({
                 id: i.id,
                 mode: i.mode,
+                recorded: this.recordedItemUtil.convertRecordedToRecordedItem(recordedItem, isHalfWidth, {}),
+            });
+        }
+
+        // 直近の完了（最新最大10件）
+        for (const v of recentEncoded) {
+            const recordedItem = recordedIndex[v.recordedId];
+            if (typeof recordedItem === 'undefined') {
+                continue;
+            }
+
+            result.finishedItems.push({
+                videoFileId: v.id,
+                mode: v.name,
+                size: v.size,
                 recorded: this.recordedItemUtil.convertRecordedToRecordedItem(recordedItem, isHalfWidth, {}),
             });
         }

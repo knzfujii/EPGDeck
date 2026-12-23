@@ -157,6 +157,7 @@
     function handleClickOutside(e: MouseEvent) {
         if (containerRef && !containerRef.contains(e.target as Node)) {
             isFocused = false;
+            isMobileOpen = false;
         }
     }
 

@@ -1291,7 +1291,7 @@
     <!-- フローティング一括操作バー (画面下部固定) -->
     {#if isSelectionMode}
         <div
-            class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 flex items-center gap-2 sm:gap-3 rounded-2xl border border-slate-700/80 bg-slate-900/95 px-3 py-2 sm:px-4 sm:py-2.5 shadow-2xl backdrop-blur-md text-white max-w-[calc(100vw-1.5rem)] w-max animate-in fade-in slide-in-from-bottom-4 duration-200"
+            class="fixed bottom-6 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 sm:gap-3 rounded-2xl border border-slate-700/80 bg-slate-900/95 px-3 py-2 sm:px-4 sm:py-2.5 shadow-2xl backdrop-blur-md text-white max-w-[calc(100vw-1.5rem)] w-max animate-in fade-in slide-in-from-bottom-4 duration-200"
         >
             <div class="flex items-center gap-1.5 sm:gap-2 border-r border-slate-700 pr-2.5 sm:pr-3.5 shrink-0">
                 <CheckSquare size={18} class="text-blue-400 shrink-0" />

@@ -262,7 +262,7 @@
     </div>
 
     <!-- プレーヤーコンポーネント (動画は角丸禁止・シャープな直角 rounded-none 厳守) -->
-    <div class="w-full">
+    <div class="relative isolate z-0 w-full">
         {#if videoSrc}
             <VideoPlayer
                 src={videoSrc}

@@ -636,7 +636,7 @@
 <div class="flex flex-col w-full max-w-full gap-2 sm:gap-2.5 flex-1 min-h-0">
     <!-- 日付 & 放送波ツールバー -->
     <div
-        class="sticky top-0 z-30 shrink-0 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 sm:gap-2.5 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur p-2.5 sm:p-3 lg:py-2 lg:px-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900/95"
+        class="sticky top-0 z-20 shrink-0 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 sm:gap-2.5 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur p-2.5 sm:p-3 lg:py-2 lg:px-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900/95"
     >
         <!-- 左側グループ: 日付ナビゲーション + 現在ボタン + 時間帯ジャンプ (9時/12時/19時/23時) + スマホ用トグル -->
         <div
@@ -775,7 +775,7 @@
     {:else}
         <div
             bind:this={scrollContainer}
-            class="relative w-full max-w-full min-w-0 overflow-auto rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 flex-1 min-h-0"
+            class="relative isolate z-0 w-full max-w-full min-w-0 overflow-auto rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 flex-1 min-h-0"
         >
             <!-- データ再読み込み時のスピナーオーバーレイ (DOM再生成・ちらつき防止) -->
             {#if isLoading}

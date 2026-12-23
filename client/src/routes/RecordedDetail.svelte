@@ -1077,9 +1077,9 @@
         <!-- 統合動画プレーヤー / サムネイル領域 (動画は角丸禁止・シャープな直角 rounded-none 厳守) -->
         <div
             data-testid="inline-player-container"
-            class="sticky-player w-full overflow-hidden rounded-none bg-slate-900 shadow-md transition-shadow {isPlaying &&
+            class="sticky-player isolate w-full overflow-hidden rounded-none bg-slate-900 shadow-md transition-shadow {isPlaying &&
             playerState.isStickyEnabled
-                ? 'is-sticky z-30 shadow-2xl'
+                ? 'is-sticky z-20 shadow-2xl'
                 : ''}"
         >
             {#if isPlaying}

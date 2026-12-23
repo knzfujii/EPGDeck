@@ -135,4 +135,122 @@ test.describe('Theme Rotation and Navigation Spec', () => {
         expect(pageErrors).toEqual([]);
         expect(consoleErrors).toEqual([]);
     });
+
+    test('should keep header search popover above Guide sticky toolbar and grid on mobile and desktop', async ({
+        page,
+    }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        const now = Date.now();
+        const mockSchedules = [
+            {
+                channel: { id: 1, name: 'NHK総合1', channelType: 'GR' },
+                programs: [
+                    {
+                        id: 10001,
+                        channelId: 1,
+                        startAt: now - 1800000,
+                        endAt: now + 3600000,
+                        name: 'テスト報道番組',
+                        genre1: 0,
+                    },
+                ],
+            },
+            {
+                channel: { id: 2, name: 'NHK BS', channelType: 'BS' },
+                programs: [
+                    {
+                        id: 10002,
+                        channelId: 2,
+                        startAt: now - 1800000,
+                        endAt: now + 3600000,
+                        name: 'テスト映画番組',
+                        genre1: 6,
+                    },
+                ],
+            },
+        ];
+
+        await page.route(/\/api\/schedules(\?|$)/, async route => {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(mockSchedules),
+            });
+        });
+
+        // 1. モバイル幅 (390x844): 検索展開時のポップオーバーが番組表ツールバー・局名ヘッダー・時刻列より前面にあること
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto('/guide');
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByText('NHK総合1')).toBeVisible();
+
+        await page.getByRole('button', { name: '検索を開く' }).click();
+        const mobileInput = page.locator('header input[type="text"]:visible');
+        await mobileInput.fill('ニュース');
+
+        const mobileProgramTarget = page.getByRole('button', { name: /番組表から検索/ });
+        const mobileRecordedTarget = page.getByRole('button', { name: /録画一覧から検索/ });
+        await expect(mobileProgramTarget).toBeVisible();
+        await expect(mobileRecordedTarget).toBeVisible();
+
+        for (const targetBtn of [mobileRecordedTarget, mobileProgramTarget]) {
+            const box = await targetBtn.boundingBox();
+            expect(box).not.toBeNull();
+            const isTopmost = await targetBtn.evaluate(
+                (el, { x, y }) => {
+                    const hit = document.elementFromPoint(x, y);
+                    return hit !== null && (hit === el || el.contains(hit));
+                },
+                { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
+            );
+            expect(isTopmost).toBe(true);
+        }
+
+        await mobileProgramTarget.click();
+        await page.waitForURL(/\/search\?keyword=/);
+
+        // 2. デスクトップ幅 (1280x800): 番組表上で検索ポップオーバーが前面にありクリック遷移できること
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.goto('/guide');
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByText('NHK総合1')).toBeVisible();
+
+        const desktopInput = page.locator('header input[type="text"]:visible');
+        await desktopInput.click();
+        await desktopInput.fill('ドラマ');
+
+        const desktopProgramTarget = page.getByRole('button', { name: /番組表から検索/ });
+        await expect(desktopProgramTarget).toBeVisible();
+
+        const desktopBox = await desktopProgramTarget.boundingBox();
+        expect(desktopBox).not.toBeNull();
+        const desktopTopmost = await desktopProgramTarget.evaluate(
+            (el, { x, y }) => {
+                const hit = document.elementFromPoint(x, y);
+                return hit !== null && (hit === el || el.contains(hit));
+            },
+            { x: desktopBox!.x + desktopBox!.width / 2, y: desktopBox!.y + desktopBox!.height / 2 },
+        );
+        expect(desktopTopmost).toBe(true);
+
+        await desktopProgramTarget.click();
+        await page.waitForURL(/\/search\?keyword=/);
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
 });

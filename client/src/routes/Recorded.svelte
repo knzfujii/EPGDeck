@@ -130,52 +130,81 @@
     const months = Array.from({ length: 12 }, (_, i) => i + 1);
 
     let unsubscribeSocket: (() => void) | null = null;
+    let fetchRequestSeq = 0;
+    let activeFetchController: AbortController | null = null;
 
     async function fetchRecorded(isSilent = false) {
+        const requestSeq = ++fetchRequestSeq;
+        activeFetchController?.abort();
+        const controller = new AbortController();
+        activeFetchController = controller;
+
+        const targetLimit = limit;
+        const targetPage = currentPage;
+        const targetKeyword = activeKeyword.trim();
+        const targetGenre = selectedGenre;
+        const targetRuleId = selectedRuleId;
+        const targetYear = selectedYear;
+        const targetMonth = selectedMonth;
+
         if (!isSilent) isLoading = true;
         try {
             await channelStore.fetch();
+            if (requestSeq !== fetchRequestSeq || controller.signal.aborted) return;
+
             const query: Parameters<typeof api.recorded.$get>[0]['query'] = {
                 isHalfWidth: true,
-                limit,
-                offset: (currentPage - 1) * limit,
+                limit: targetLimit,
+                offset: (targetPage - 1) * targetLimit,
             };
-            if (activeKeyword.trim()) query.keyword = activeKeyword.trim();
-            if (selectedGenre !== null) query.genre = selectedGenre;
-            if (selectedRuleId !== null) query.ruleId = selectedRuleId;
+            if (targetKeyword) query.keyword = targetKeyword;
+            if (targetGenre !== null) query.genre = targetGenre;
+            if (targetRuleId !== null) query.ruleId = targetRuleId;
 
-            if (selectedYear !== null && selectedMonth !== null) {
-                const startDate = new Date(selectedYear, selectedMonth - 1, 1);
-                const endDate = new Date(selectedYear, selectedMonth, 1);
+            if (targetYear !== null && targetMonth !== null) {
+                const startDate = new Date(targetYear, targetMonth - 1, 1);
+                const endDate = new Date(targetYear, targetMonth, 1);
                 query.startAt = startDate.getTime();
                 query.endAt = endDate.getTime();
-            } else if (selectedYear !== null) {
-                const startDate = new Date(selectedYear, 0, 1);
-                const endDate = new Date(selectedYear + 1, 0, 1);
+            } else if (targetYear !== null) {
+                const startDate = new Date(targetYear, 0, 1);
+                const endDate = new Date(targetYear + 1, 0, 1);
                 query.startAt = startDate.getTime();
                 query.endAt = endDate.getTime();
             }
 
-            const res = await api.recorded.$get({ query });
+            const res = await api.recorded.$get({ query }, { init: { signal: controller.signal } });
+            if (requestSeq !== fetchRequestSeq) return;
+
             if (res.ok) {
                 const data = await res.json();
+                if (requestSeq !== fetchRequestSeq) return;
+
                 recorded = (data.records as apid.RecordedItem[]) || [];
                 total = data.total || 0;
 
                 // 削除などで現在のページが存在しなくなった場合、最終ページへ自動フォールバック
-                if (total > 0 && (currentPage - 1) * limit >= total) {
-                    const maxPage = Math.ceil(total / limit);
+                if (total > 0 && (targetPage - 1) * targetLimit >= total) {
+                    const maxPage = Math.ceil(total / targetLimit);
                     changePage(maxPage);
                     return;
                 }
             }
         } catch (e) {
+            if (controller.signal.aborted || requestSeq !== fetchRequestSeq) return;
             console.error('Failed to fetch recorded', e);
             if (!isSilent) snackbar.open({ text: '録画データの取得に失敗しました', color: 'error' });
         } finally {
-            if (!isSilent) isLoading = false;
-            isPaging = false;
+            if (activeFetchController === controller) {
+                activeFetchController = null;
+            }
+            if (requestSeq === fetchRequestSeq) {
+                isLoading = false;
+                isPaging = false;
+            }
         }
+
+        if (requestSeq !== fetchRequestSeq) return;
 
         // ページ変更時はデータ描画完了後に確実に上部ページャーの位置へスクロールを吸着
         if (shouldScrollToPagination) {
@@ -355,6 +384,9 @@
 
     onDestroy(() => {
         unsubscribeSocket?.();
+        fetchRequestSeq++;
+        activeFetchController?.abort();
+        activeFetchController = null;
     });
 
     function handleSearch() {
@@ -381,12 +413,6 @@
             keyword: null,
         });
         scrollToTop();
-    }
-
-    function onInputKeydown(e: KeyboardEvent) {
-        if (e.key === 'Escape') {
-            clearSearch();
-        }
     }
 
     function selectGenre(id: number | null) {

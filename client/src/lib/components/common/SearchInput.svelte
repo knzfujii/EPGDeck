@@ -26,10 +26,16 @@
     }: Props = $props();
 
     function handleKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) {
+            return;
+        }
         if (e.key === 'Escape') {
             handleClear();
         } else if (e.key === 'Enter') {
-            onsubmit?.();
+            if (onsubmit) {
+                e.preventDefault();
+                onsubmit();
+            }
         }
     }
 

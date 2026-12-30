@@ -201,10 +201,14 @@ test.describe('Guide Page (/guide)', () => {
     });
 
     test('should apply dim styling to ended programs and disable reservation in modal', async ({ page }) => {
-        const pastStart = Date.now() - 2 * 60 * 60 * 1000;
-        const pastEnd = Date.now() - 60 * 60 * 1000;
-        const futureStart = Date.now() + 60 * 60 * 1000;
-        const futureEnd = Date.now() + 2 * 60 * 60 * 1000;
+        const fixedNowDate = new Date(2026, 5, 15, 12, 0, 0);
+        const fixedNow = fixedNowDate.getTime();
+        await page.clock.setFixedTime(fixedNowDate);
+
+        const pastStart = fixedNow - 2 * 60 * 60 * 1000;
+        const pastEnd = fixedNow - 60 * 60 * 1000;
+        const futureStart = fixedNow + 60 * 60 * 1000;
+        const futureEnd = fixedNow + 2 * 60 * 60 * 1000;
 
         const mockChannels = [
             {
@@ -287,12 +291,16 @@ test.describe('Guide Page (/guide)', () => {
     test('should allow creating and canceling reservations, and navigating to search or rule edit from program modal', async ({
         page,
     }) => {
-        const futureStart1 = Date.now() + 2 * 60 * 60 * 1000;
-        const futureEnd1 = Date.now() + 3 * 60 * 60 * 1000;
-        const futureStart2 = Date.now() + 4 * 60 * 60 * 1000;
-        const futureEnd2 = Date.now() + 5 * 60 * 60 * 1000;
-        const futureStart3 = Date.now() + 6 * 60 * 60 * 1000;
-        const futureEnd3 = Date.now() + 7 * 60 * 60 * 1000;
+        const fixedNowDate = new Date(2026, 5, 15, 12, 0, 0);
+        const fixedNow = fixedNowDate.getTime();
+        await page.clock.setFixedTime(fixedNowDate);
+
+        const futureStart1 = fixedNow + 2 * 60 * 60 * 1000;
+        const futureEnd1 = fixedNow + 3 * 60 * 60 * 1000;
+        const futureStart2 = fixedNow + 4 * 60 * 60 * 1000;
+        const futureEnd2 = fixedNow + 5 * 60 * 60 * 1000;
+        const futureStart3 = fixedNow + 6 * 60 * 60 * 1000;
+        const futureEnd3 = fixedNow + 7 * 60 * 60 * 1000;
 
         const mockChannels = [
             {

@@ -87,7 +87,9 @@ export default class OperatorShutdownModel implements IOperatorShutdownModel {
             this.serviceChild = null;
 
             if (child !== null) {
-                child.removeAllListeners();
+                // 再起動用リスナー（exit/error）のみ解除し、IPC message リスナーは維持して Service 終了ログを最後まで受信する
+                child.removeAllListeners('exit');
+                child.removeAllListeners('error');
 
                 // 既に終了している場合は待機不要
                 if (child.exitCode !== null || child.signalCode !== null) {

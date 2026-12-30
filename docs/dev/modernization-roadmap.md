@@ -430,5 +430,25 @@ flowchart TD
   - `getRuleProgramIdKey()` に `isConflict` や `ruleId === null` 分岐を戻さないこと、および `isSkip` / `isOverlap` 枠をアクティブ予約と同一キーにして救済録画を壊さないこと。
   - `isReserveCurrentlyRecording()` の `isConflict` / `isOverlap` / `isSkip` 除外判定を `recordingList` 照合より後ろへ戻さないこと。
 
+#### 3.18 マルチプロセス・ログローテーションの単一ファイルライター化 (ADR)
+> **ステータス**: 実装完了
+
+- **対象ファイル**: `src/model/LoggerModel.ts`, `src/model/ILoggerModel.ts`, `src/model/ipc/IPCMessageDefine.ts`, `src/model/ipc/IPCServer.ts`, `src/model/ModelContainerSetter.ts`, `src/model/epgUpdater/EPGUpdateExecutorManageModel.ts`, `src/model/operator/shutdown/OperatorShutdownModel.ts`, `src/model/service/ServiceExecutor.ts`, `src/model/epgUpdater/EPGUpdateExecutor.ts`, `test/unit/logs.test.ts`, `test/unit/ipc.test.ts`, `test/unit/operator_shutdown.test.ts`
+- **Why (意思決定理由と背景)**:
+  1. **マルチプロセス競合によるローテーション分裂の根絶**:
+     - `Operator` / `Service` / `EPGUpdater` の 3 プロセスが同一パス（`epgdeck.log`）へ個別に `rotating-file-stream` を開いていたため、サイズローテーション発生時に各プロセスがリネーム前の旧 inode（`.1` / `.2`）を握り続け、プロセスごとに別ファイルへ分裂して出力される障害が発生していた。
+     - 親プロセスかつ全ライフサイクル（起動〜子プロセス再起動〜最終シャットダウン）を統括する **Operator のみを単一ファイルライター** とし、`Service` および `EPGUpdater` はファイル出力を無効化して IPC 経由で `Operator` の `LoggerModel.writeExternalEntry()` へ集約する構成を採用。
+  2. **初期化前ファイルオープンの防止**:
+     - `LoggerModel.getLogger()` が未初期化時に `initialize()` を自動実行していたため、子プロセスが `Configuration` 生成時点でデフォルトパスのファイルストリームを開いてしまっていた。
+     - `getLogger()` での暗黙ファイルオープンを廃止し、明示的な `initialize()` 呼び出し時のみストリームを生成する仕様へ変更。
+  3. **不採用案（`Service` 単一ライター化）の却下理由**:
+     - `Service` は `Operator` 起動後かつクラッシュ再起動・シャットダウン先行停止の対象であり、起動直後・`Service` 異常時・Graceful Shutdown 最終段の `Operator` ログを欠損させるため不採用。
+- **設計制約**:
+  - `ServiceExecutor` および `EPGUpdateExecutor` で `file.enabled: true` にして直接 `rotating-file-stream` を開かないこと。
+  - `LoggerModel.writeExternalEntry()` から `this.listeners` を発火させないこと（`Operator` ➔ `Service` 間の IPC 無限ループ防止）。
+  - `LoggerModel.getLogger()` の暗黙初期化で `setupFileStream()` を呼ばないこと。
+  - `OperatorShutdownModel` の `serviceChild` 停止時に `child.removeAllListeners()`（引数なし）で `'message'` リスナーを剥がさないこと（`Service` 終了時ログの受信保護のため `'exit'` / `'error'` のみ解除する）。
+
+
 
 

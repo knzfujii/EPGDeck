@@ -25,6 +25,14 @@ export interface PushLogMessage {
 export type ParentMessage = NotifyClientMessage | PushEncodeMessage | PushLogMessage;
 
 /**
+ * 子プロセス（Service）から親プロセス（Operator）への片方向ログ転送メッセージ
+ */
+export interface ChildPushLogMessage {
+    type: 'pushLog';
+    entry: LogEntry;
+}
+
+/**
  * モデル名
  */
 export enum ModelName {

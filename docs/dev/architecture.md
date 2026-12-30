@@ -27,9 +27,22 @@ graph TD
 
 | プロセス                         | 役割                 | 主な責務                                                                                                                                                                         |
 | -------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Operator** (メインプロセス)    | 録画・チューナー管理 | 録画予約の競合解決・重複排除（詳細は [録画予約アルゴリズム仕様書](reservation-algorithm.md) 参照）、Mirakurun からのストリーム受信・録画ファイル書き込み、エンコードキューの管理 |
-| **EPGUpdater** (子プロセス)      | 番組表更新           | Mirakurun から定期的に EPG データを取得し、DB（Programs / Services テーブル）を更新                                                                                              |
-| **ServiceExecutor** (子プロセス) | Web サーバー         | Hono による REST API、Swagger UI、Socket.IO によるリアルタイム通知、静的ファイル配信                                                                                             |
+| **Operator** (メインプロセス)    | 録画・チューナー管理・ログ永続化 | 録画予約の競合解決・重複排除（詳細は [録画予約アルゴリズム仕様書](reservation-algorithm.md) 参照）、Mirakurun からのストリーム受信・録画ファイル書き込み、エンコードキューの管理、全プロセス集約ログの単一ファイル出力・ローテーション |
+| **EPGUpdater** (子プロセス)      | 番組表更新           | Mirakurun から定期的に EPG データを取得し、DB（Programs / Services テーブル）を更新（ログは IPC 経由で Operator へ転送）                                                         |
+| **ServiceExecutor** (子プロセス) | Web サーバー         | Hono による REST API、Swagger UI、Socket.IO によるリアルタイム通知・ログ配信、静的ファイル配信（ログは IPC 経由で Operator へ転送）                                              |
+
+### ログ集約と単一ファイルライター設計
+
+全 3 プロセスのログファイル出力およびサイズローテーション（`rotating-file-stream`）は、親プロセスである **Operator** のみが単一ライターとして所有します。
+
+| 送信元プロセス | ファイル直接出力 | ファイル永続化経路 | Web UI (`/logs`) 配信経路 |
+| :--- | :--- | :--- | :--- |
+| **Operator** | 有効 (`rotating-file-stream`) | 自プロセスの `LoggerModel` で直接書き込み | `IPCServer.pushLog` ➔ `Service` (`LogManageModel`) |
+| **Service** | 無効 (`file.enabled: false`) | 片方向 IPC (`{ type: 'pushLog', entry }`) ➔ `Operator` (`IPCServer` ➔ `writeExternalEntry`) | 自プロセスの `LogManageModel` へ直接登録 |
+| **EPGUpdater** | 無効 (`file.enabled: false`) | IPC (`{ msg: 'log', entry }`) ➔ `Operator` (`EPGUpdateExecutorManageModel` ➔ `writeExternalEntry`) | `Operator` 経由で `IPCServer.pushLog` ➔ `Service` (`LogManageModel`) |
+
+- `LoggerModel.getLogger()` は明示的な `initialize()` 呼び出し前にファイルストリームを開きません。
+- `LoggerModel.writeExternalEntry()` はファイル出力のみを行いリスナー通知を再発火しないため、IPC 転送ループは発生しません。
 
 ---
 

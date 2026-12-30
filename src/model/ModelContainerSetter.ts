@@ -201,6 +201,7 @@ export const set = (container: ModelContainer): void => {
                 c.operatorEncodeEvent,
                 c.recordedDB,
                 c.reserveDB,
+                c.loggerModel,
             ),
     );
 

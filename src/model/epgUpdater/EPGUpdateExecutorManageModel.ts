@@ -8,6 +8,7 @@ import IEPGUpdateExecutorManageModel from './IEPGUpdateExecutorManageModel.js';
 const __dirname = import.meta.dirname;
 
 export default class EPGUpdateExecutorManageModel implements IEPGUpdateExecutorManageModel {
+    private loggerModel: ILoggerModel;
     private log: ILogger;
     private epgUpdateEvent: IEPGUpdateEvent;
     private ipcServer: IIPCServer;
@@ -18,6 +19,7 @@ export default class EPGUpdateExecutorManageModel implements IEPGUpdateExecutorM
     private restartTimer: NodeJS.Timeout | null = null;
 
     constructor(logger: ILoggerModel, epgUpdateEvent: IEPGUpdateEvent, ipcServer: IIPCServer) {
+        this.loggerModel = logger;
         this.log = logger.getLogger();
         this.epgUpdateEvent = epgUpdateEvent;
         this.ipcServer = ipcServer;
@@ -70,6 +72,8 @@ export default class EPGUpdateExecutorManageModel implements IEPGUpdateExecutorM
                 // epg 更新完了イベントを発行
                 this.epgUpdateEvent.emitUpdated();
             } else if ((<any>msg).msg === 'log' && (<any>msg).entry) {
+                // 単一ライター（Operator）でファイルへ書き込みつつ Service（Web UI）へも転送
+                this.loggerModel.writeExternalEntry((<any>msg).entry);
                 this.ipcServer.pushLog((<any>msg).entry);
             }
         });

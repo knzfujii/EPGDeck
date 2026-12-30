@@ -892,14 +892,16 @@
                                 {/each}
                                 <!-- 番組セル群 (計算された top と height で絶対配置) -->
                                 {#each col.programs || [] as prog (prog.id)}
-                                    {@const progStart = Math.max(guideStartAt, prog.startAt)}
-                                    {@const progEnd = Math.min(guideEndAt, prog.endAt)}
-                                    {@const topPx = ((progStart - guideStartAt) / 60000) * MINUTE_HEIGHT}
-                                    {@const heightPx = Math.max(14, ((progEnd - progStart) / 60000) * MINUTE_HEIGHT)}
-                                    {@const reserve = reservesMap.get(prog.id)}
-                                    {@const isEnded = prog.endAt <= now}
+                                    {const progStart = $derived(Math.max(guideStartAt, prog.startAt))}
+                                    {const progEnd = $derived(Math.min(guideEndAt, prog.endAt))}
+                                    {const topPx = $derived(((progStart - guideStartAt) / 60000) * MINUTE_HEIGHT)}
+                                    {const heightPx = $derived(
+                                        Math.max(14, ((progEnd - progStart) / 60000) * MINUTE_HEIGHT),
+                                    )}
+                                    {const reserve = $derived(reservesMap.get(prog.id))}
+                                    {const isEnded = $derived(prog.endAt <= now)}
 
-                                    {#if heightPx > 0}
+                                    {#if progEnd > progStart}
                                         <button
                                             type="button"
                                             onclick={() => openProgramModal(prog, col.channel)}

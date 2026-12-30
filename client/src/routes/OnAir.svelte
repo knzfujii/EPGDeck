@@ -482,10 +482,10 @@
             <!-- モバイル向けカードリスト (md:hidden) -->
             <div class="flex flex-col gap-3 md:hidden">
                 {#each filteredList as item}
-                    {@const current = item.current}
-                    {@const next = item.next}
-                    {@const progress = current ? getProgress(current.startAt, current.endAt, currentTime) : 0}
-                    {@const isRec = current?.isRecording}
+                    {const current = $derived(item.current)}
+                    {const next = $derived(item.next)}
+                    {const progress = $derived(current ? getProgress(current.startAt, current.endAt, currentTime) : 0)}
+                    {const isRec = $derived(current?.isRecording)}
 
                     <div
                         class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 flex flex-col gap-3 {isRec
@@ -662,12 +662,12 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                             {#each filteredList as item}
-                                {@const current = item.current}
-                                {@const next = item.next}
-                                {@const progress = current
-                                    ? getProgress(current.startAt, current.endAt, currentTime)
-                                    : 0}
-                                {@const isRec = current?.isRecording}
+                                {const current = $derived(item.current)}
+                                {const next = $derived(item.next)}
+                                {const progress = $derived(
+                                    current ? getProgress(current.startAt, current.endAt, currentTime) : 0,
+                                )}
+                                {const isRec = $derived(current?.isRecording)}
                                 <tr
                                     class="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40 {isRec
                                         ? 'bg-rose-50/40 dark:bg-rose-950/20'
@@ -911,11 +911,11 @@
 
 <!-- 番組詳細ポップアップモーダル (現在 / 次の番組 共通) -->
 {#if isDetailModalOpen && selectedDetailItem}
-    {@const p = selectedDetailItem.program}
-    {@const ch = selectedDetailItem.channel}
-    {@const isNext = selectedDetailItem.isNext}
-    {@const prog = getProgress(p.startAt, p.endAt, currentTime)}
-    {@const isRec = p.isRecording}
+    {const p = $derived(selectedDetailItem.program)}
+    {const ch = $derived(selectedDetailItem.channel)}
+    {const isNext = $derived(selectedDetailItem.isNext)}
+    {const prog = $derived(getProgress(p.startAt, p.endAt, currentTime))}
+    {const isRec = $derived(p.isRecording)}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <!-- バックドロップ -->
         <button
@@ -1146,12 +1146,11 @@
 
 <!-- ライブ配信設定モーダル -->
 {#if selectedChannel}
-    {@const ch = selectedChannel}
     <StreamSelectModal
         isOpen={isStreamModalOpen}
-        title={streamModalTitle || `${ch.name} ライブ視聴`}
-        channelId={ch.id}
-        channelName={ch.name}
+        title={streamModalTitle || `${selectedChannel.name} ライブ視聴`}
+        channelId={selectedChannel.id}
+        channelName={selectedChannel.name}
         onClose={() => {
             isStreamModalOpen = false;
             selectedChannel = null;

@@ -329,7 +329,7 @@
                 </div>
                 <div class="flex flex-col gap-3">
                     {#each searchResults as p}
-                        {@const ch = channelStore.getChannel(p.channelId)}
+                        {const ch = $derived(channelStore.getChannel(p.channelId))}
                         <div
                             class="flex flex-col justify-between rounded-xl border border-slate-100 bg-slate-50/50 p-4 transition hover:border-blue-200 dark:border-slate-800 dark:bg-slate-800/40"
                         >
@@ -339,7 +339,7 @@
                                         ch?.channelType,
                                     )}"
                                 >
-                                    {channelStore.getChannelName(p.channelId)}
+                                    {ch?.name ?? channelStore.getChannelName(p.channelId)}
                                 </span>
                                 <span class="text-sm font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
                                     {formatDate(p.startAt)} - {formatTime(p.endAt)}

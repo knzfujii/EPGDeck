@@ -299,7 +299,7 @@
                     >
                         <div class="grid grid-cols-1 gap-4 {storages.length > 1 ? 'sm:grid-cols-2' : ''}">
                             {#each storages as st}
-                                {@const percent = getUsagePercent(st.used, st.total)}
+                                {const percent = $derived(getUsagePercent(st.used, st.total))}
                                 <div
                                     class="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-800/60"
                                 >

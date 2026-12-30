@@ -233,7 +233,7 @@
                         <p class="block font-bold text-slate-700 dark:text-slate-300 mb-2">再生する動画ファイル</p>
                         <div class="grid grid-cols-1 gap-2">
                             {#each videoFiles as file}
-                                {@const isSelected = selectedFileId === file.id}
+                                {const isSelected = $derived(selectedFileId === file.id)}
                                 <button
                                     type="button"
                                     onclick={() => applyPreferenceForFile(file)}
@@ -277,7 +277,7 @@
                     <p class="block font-bold text-slate-700 dark:text-slate-300 mb-2">再生方式</p>
                     <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {#each protocolOptions as opt}
-                            {@const isSelected = selectedStreamType === opt.type}
+                            {const isSelected = $derived(selectedStreamType === opt.type)}
                             <button
                                 type="button"
                                 disabled={!opt.isAvailable}
@@ -338,7 +338,7 @@
                     {:else if availableStreamModes.length > 0}
                         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             {#each availableStreamModes as mode}
-                                {@const isModeSelected = selectedMode === mode.id}
+                                {const isModeSelected = $derived(selectedMode === mode.id)}
                                 <button
                                     type="button"
                                     onclick={() => (selectedMode = mode.id)}

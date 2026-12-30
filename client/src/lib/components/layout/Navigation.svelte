@@ -76,7 +76,35 @@
         router.push(path);
         if (onCloseMobile) onCloseMobile();
     }
+
+    function isNavItemActive(path: string): boolean {
+        return router.current.pathname === path || (path !== '/' && router.current.pathname.startsWith(path));
+    }
 </script>
+
+{#snippet navMenuItems(isMobile: boolean)}
+    {#each navGroups as group, groupIndex}
+        {#if groupIndex > 0}
+            <!-- セクション区切り線 -->
+            <div class="my-2 border-t border-slate-200 dark:border-slate-800"></div>
+        {/if}
+        {#each group as item}
+            {const isActive = $derived(isNavItemActive(item.path))}
+            <button
+                type="button"
+                onclick={() => navigate(item.path)}
+                class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer {isActive
+                    ? isMobile
+                        ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 font-bold'
+                        : 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 font-bold shadow-2xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'}"
+            >
+                <item.icon size={isMobile ? 19 : 18} class="shrink-0" />
+                <span class="truncate">{item.label}</span>
+            </button>
+        {/each}
+    {/each}
+{/snippet}
 
 <!-- PC サイドバー (デスクトップ) -->
 {#if !isDesktopCollapsed}
@@ -87,27 +115,7 @@
             <span class="text-xs font-black tracking-widest text-slate-400 uppercase">Menu</span>
         </div>
         <nav class="flex flex-col gap-1">
-            {#each navGroups as group, groupIndex}
-                {#if groupIndex > 0}
-                    <!-- セクション区切り線 -->
-                    <div class="my-2 border-t border-slate-200 dark:border-slate-800"></div>
-                {/if}
-                {#each group as item}
-                    {@const isActive =
-                        router.current.pathname === item.path ||
-                        (item.path !== '/' && router.current.pathname.startsWith(item.path))}
-                    <button
-                        type="button"
-                        onclick={() => navigate(item.path)}
-                        class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer {isActive
-                            ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 font-bold shadow-2xs'
-                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'}"
-                    >
-                        <item.icon size={18} class="shrink-0" />
-                        <span class="truncate">{item.label}</span>
-                    </button>
-                {/each}
-            {/each}
+            {@render navMenuItems(false)}
         </nav>
     </aside>
 {/if}
@@ -139,27 +147,7 @@
                 </button>
             </div>
             <nav class="mt-3 flex flex-col gap-1 overflow-y-auto">
-                {#each navGroups as group, groupIndex}
-                    {#if groupIndex > 0}
-                        <!-- セクション区切り線 -->
-                        <div class="my-2 border-t border-slate-200 dark:border-slate-800"></div>
-                    {/if}
-                    {#each group as item}
-                        {@const isActive =
-                            router.current.pathname === item.path ||
-                            (item.path !== '/' && router.current.pathname.startsWith(item.path))}
-                        <button
-                            type="button"
-                            onclick={() => navigate(item.path)}
-                            class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer {isActive
-                                ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 font-bold'
-                                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'}"
-                        >
-                            <item.icon size={19} class="shrink-0" />
-                            <span class="truncate">{item.label}</span>
-                        </button>
-                    {/each}
-                {/each}
+                {@render navMenuItems(true)}
             </nav>
         </div>
     </div>

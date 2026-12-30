@@ -176,7 +176,9 @@
                 {#if dropMarkers.length > 0 && displayDuration > 0}
                     <div class="absolute inset-x-0 h-2 pointer-events-none z-10">
                         {#each dropMarkers as marker}
-                            {@const leftPercent = Math.min(100, Math.max(0, (marker.time / displayDuration) * 100))}
+                            {const leftPercent = $derived(
+                                Math.min(100, Math.max(0, (marker.time / displayDuration) * 100)),
+                            )}
                             <button
                                 type="button"
                                 class="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full {marker.category ===

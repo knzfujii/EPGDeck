@@ -1184,11 +1184,10 @@
         </div>
     {/if}
 
-    {#snippet seekButton(offset: number, iconType: 'ccw' | 'cw', label: string, title: string)}
-        {@const side = offset < 0 ? 'left' : 'right'}
-        {@const isAccumulated = seekAccumulated?.side === side}
-        {@const displaySeconds = isAccumulated && seekAccumulated ? seekAccumulated.seconds : Math.abs(offset)}
-        {@const displayLabel = `${displaySeconds}s`}
+    {#snippet seekButton(offset: number, iconType: 'ccw' | 'cw', title: string)}
+        {const side = $derived(offset < 0 ? 'left' : 'right')}
+        {const isAccumulated = $derived(seekAccumulated?.side === side)}
+        {const displaySeconds = $derived(isAccumulated && seekAccumulated ? seekAccumulated.seconds : Math.abs(offset))}
         <button
             type="button"
             onclick={e => {
@@ -1209,7 +1208,7 @@
             <span
                 class="absolute inset-0 flex items-center justify-center text-[10px] sm:text-[11px] font-black tracking-tighter select-none pt-0.5"
             >
-                {displayLabel}
+                {displaySeconds}s
             </span>
         </button>
     {/snippet}
@@ -1220,7 +1219,7 @@
             class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-5 sm:gap-10 transition-opacity duration-200"
         >
             {#if canSeek}
-                {@render seekButton(-10, 'ccw', '10s', '10秒戻る')}
+                {@render seekButton(-10, 'ccw', '10秒戻る')}
             {/if}
 
             <button
@@ -1242,7 +1241,7 @@
             </button>
 
             {#if canSeek}
-                {@render seekButton(30, 'cw', '30s', '30秒進む')}
+                {@render seekButton(30, 'cw', '30秒進む')}
             {/if}
         </div>
     {/if}

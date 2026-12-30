@@ -831,7 +831,7 @@
 
 <!-- 予約詳細ポップアップモーダル -->
 {#if isDetailModalOpen && selectedReserve}
-    {@const item = selectedReserve}
+    {const item = $derived(selectedReserve)}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <!-- バックドロップ -->
         <button
@@ -1145,7 +1145,7 @@
 
 <!-- 重複元の録画確認専用モーダル -->
 {#if isDuplicateModalOpen && duplicateModalReserve}
-    {@const item = duplicateModalReserve}
+    {const item = $derived(duplicateModalReserve)}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <!-- バックドロップ -->
         <button

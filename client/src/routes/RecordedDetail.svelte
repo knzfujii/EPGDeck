@@ -114,6 +114,7 @@
     let activeVideoFile = $derived(
         currentVideoFile ?? getTopMp4File(recorded?.videoFiles) ?? recorded?.videoFiles?.[0] ?? null,
     );
+    let kodiHosts = $derived(readOnlyStore.serverConfig?.kodiHosts ?? []);
 
     // エンコード追加モーダル
     interface EncodePresetSelection {
@@ -1299,7 +1300,7 @@
                             class="flex gap-3.5 overflow-x-auto pb-2 pt-1 no-scrollbar scroll-smooth"
                         >
                             {#each sameRuleRecords as item}
-                                {@const isCurrent = item.id === recorded.id}
+                                {const isCurrent = $derived(item.id === recorded.id)}
                                 <div
                                     class="w-48 sm:w-56 shrink-0 flex flex-col justify-between rounded-xl border bg-white shadow-2xs transition-all duration-200 dark:bg-slate-900 overflow-hidden cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 {isCurrent
                                         ? 'ring-2 ring-blue-500 border-blue-500 bg-blue-50/20 dark:bg-blue-950/20'
@@ -1411,7 +1412,7 @@
             {:else}
                 <div class="flex flex-col gap-3">
                     {#each recorded.videoFiles || [] as file}
-                        {@const isCurrentPlaying = isPlaying && activeVideoFile?.id === file.id}
+                        {const isCurrentPlaying = $derived(isPlaying && activeVideoFile?.id === file.id)}
                         <div
                             class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-xl border p-3.5 sm:p-4 transition {isCurrentPlaying
                                 ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-50/40 dark:border-blue-500 dark:bg-blue-950/40'
@@ -1479,8 +1480,7 @@
                                 {/if}
 
                                 <!-- Kodi で再生 -->
-                                {#if (readOnlyStore.serverConfig?.kodiHosts?.length ?? 0) > 0 && readOnlyStore.canPlayRecorded( [file] )}
-                                    {@const kodiHosts = readOnlyStore.serverConfig?.kodiHosts || []}
+                                {#if kodiHosts.length > 0 && readOnlyStore.canPlayRecorded([file])}
                                     {#if kodiHosts.length === 1}
                                         <Button
                                             variant="secondary"
@@ -1681,7 +1681,7 @@
                         </Select>
                     </div>
                 {:else if (recorded.videoFiles || []).length === 1 && recorded.videoFiles?.[0]}
-                    {@const file = recorded.videoFiles[0]}
+                    {const file = $derived(recorded.videoFiles[0])}
                     <div
                         class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/20 p-3 flex items-center justify-between gap-3"
                     >
@@ -1710,7 +1710,7 @@
                     {:else}
                         <div class="space-y-2">
                             {#each encodeModes as mode}
-                                {@const sel = encodeSelections[mode.name]}
+                                {const sel = $derived(encodeSelections[mode.name])}
                                 {#if sel}
                                     <!-- プリセット行 -->
                                     <div

@@ -15,10 +15,11 @@
         warning: 'bg-amber-600 text-white border-amber-500 shadow-amber-950/20',
         info: 'bg-slate-900 text-white border-slate-800 shadow-slate-950/40 dark:bg-slate-800 dark:border-slate-700',
     };
+
+    const Icon = $derived(icons[snackbar.color] || Info);
 </script>
 
 {#if snackbar.isOpen}
-    {@const Icon = icons[snackbar.color] || Info}
     <div
         class="fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl border shadow-xl transition-all duration-300 transform translate-y-0 text-sm font-medium animate-in fade-in slide-in-from-bottom-5 {colorClasses[
             snackbar.color

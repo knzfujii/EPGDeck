@@ -249,7 +249,7 @@
         </Button>
 
         {#if channelName}
-            {@const ch = channelStore.channels.find(c => c.name === channelName)}
+            {const ch = $derived(channelStore.channels.find(c => c.name === channelName))}
             <span
                 class="flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs sm:text-sm font-bold {getChannelTypeBadgeClass(
                     ch?.channelType,

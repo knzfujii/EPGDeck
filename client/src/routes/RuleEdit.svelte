@@ -1022,6 +1022,23 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
+{#snippet weekDayButtons()}
+    <div class="grid grid-cols-7 gap-1.5 sm:gap-2 w-full max-w-md">
+        {#each weekDayOptions as day}
+            {const isSelected = $derived(daysOfWeek.includes(day.value))}
+            <button
+                type="button"
+                onclick={() => toggleDayOfWeek(day.value)}
+                class="h-10 w-full rounded-xl border text-sm font-bold transition cursor-pointer {isSelected
+                    ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-200 shadow-xs'
+                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-800/80 dark:bg-slate-950 dark:text-slate-500 dark:hover:bg-slate-900/60 dark:hover:text-slate-300'}"
+            >
+                {day.label}
+            </button>
+        {/each}
+    </div>
+{/snippet}
+
 <div class="w-full max-w-full min-w-0 flex flex-col gap-5">
     <!-- ヘッダー -->
     <div class="flex items-center gap-3">
@@ -1157,7 +1174,7 @@
                             class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-60 overflow-y-auto border border-slate-200 rounded-xl p-2.5 dark:border-slate-800 bg-white dark:bg-slate-950/40"
                         >
                             {#each channelStore.channels as ch}
-                                {@const isSelected = selectedChannelIds.includes(ch.id)}
+                                {const isSelected = $derived(selectedChannelIds.includes(ch.id))}
                                 <button
                                     type="button"
                                     onclick={() => toggleChannel(ch.id)}
@@ -1215,20 +1232,7 @@
                                     </button>
                                 </div>
                             </div>
-                            <div class="grid grid-cols-7 gap-1.5 sm:gap-2 w-full max-w-md">
-                                {#each weekDayOptions as day}
-                                    {@const isSelected = daysOfWeek.includes(day.value)}
-                                    <button
-                                        type="button"
-                                        onclick={() => toggleDayOfWeek(day.value)}
-                                        class="h-10 w-full rounded-xl border text-sm font-bold transition cursor-pointer {isSelected
-                                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-200 shadow-xs'
-                                            : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-800/80 dark:bg-slate-950 dark:text-slate-500 dark:hover:bg-slate-900/60 dark:hover:text-slate-300'}"
-                                    >
-                                        {day.label}
-                                    </button>
-                                {/each}
-                            </div>
+                            {@render weekDayButtons()}
                         </div>
 
                         <!-- 時間帯指定 -->
@@ -1385,20 +1389,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-7 gap-1.5 sm:gap-2 w-full max-w-md">
-                                    {#each weekDayOptions as day}
-                                        {@const isSelected = daysOfWeek.includes(day.value)}
-                                        <button
-                                            type="button"
-                                            onclick={() => toggleDayOfWeek(day.value)}
-                                            class="h-10 w-full rounded-xl border text-sm font-bold transition cursor-pointer {isSelected
-                                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-200 shadow-xs'
-                                                : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-800/80 dark:bg-slate-950 dark:text-slate-500 dark:hover:bg-slate-900/60 dark:hover:text-slate-300'}"
-                                        >
-                                            {day.label}
-                                        </button>
-                                    {/each}
-                                </div>
+                                {@render weekDayButtons()}
                             </div>
 
                             <!-- 時間帯指定 -->
@@ -1564,11 +1555,15 @@
                                 >
                                     {#each genres as g}
                                         {#if g.id !== null}
-                                            {@const mainKey = `${g.id}`}
-                                            {@const isMainAll = selectedGenreKeys.includes(mainKey)}
-                                            {@const hasSelectedSub = g.subGenres
-                                                ? g.subGenres.some(sg => selectedGenreKeys.includes(`${g.id}:${sg.id}`))
-                                                : false}
+                                            {const mainKey = $derived(`${g.id}`)}
+                                            {const isMainAll = $derived(selectedGenreKeys.includes(mainKey))}
+                                            {const hasSelectedSub = $derived(
+                                                g.subGenres
+                                                    ? g.subGenres.some(sg =>
+                                                          selectedGenreKeys.includes(`${g.id}:${sg.id}`),
+                                                      )
+                                                    : false,
+                                            )}
                                             <div
                                                 class="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900 transition-shadow hover:shadow-xs"
                                             >
@@ -1608,14 +1603,15 @@
                                                 {#if g.subGenres && g.subGenres.length > 0}
                                                     <div class="flex flex-wrap gap-2">
                                                         {#each g.subGenres as sg}
-                                                            {@const sgKey = `${g.id}:${sg.id}`}
-                                                            {@const isSgSelected = selectedGenreKeys.includes(sgKey)}
-                                                            {@const isCoveredByMain = isMainAll}
+                                                            {const sgKey = $derived(`${g.id}:${sg.id}`)}
+                                                            {const isSgSelected = $derived(
+                                                                selectedGenreKeys.includes(sgKey),
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onclick={() => toggleGenreKey(sgKey, g)}
                                                                 class="rounded-xl border px-3 py-1.5 text-sm font-medium transition cursor-pointer {isSgSelected ||
-                                                                isCoveredByMain
+                                                                isMainAll
                                                                     ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/70 dark:text-blue-200 font-bold'
                                                                     : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'}"
                                                             >
@@ -1776,7 +1772,7 @@
                                         class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-72 overflow-y-auto border border-slate-200 rounded-xl p-2.5 dark:border-slate-800 bg-white dark:bg-slate-950/40"
                                     >
                                         {#each channelStore.channels as ch}
-                                            {@const isSelected = selectedChannelIds.includes(ch.id)}
+                                            {const isSelected = $derived(selectedChannelIds.includes(ch.id))}
                                             <button
                                                 type="button"
                                                 onclick={() => toggleChannel(ch.id)}
@@ -1932,9 +1928,9 @@
                                     </thead>
                                     <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                                         {#each previewPrograms as p}
-                                            {@const reserve = previewReservesMap.get(p.id)}
-                                            {@const isProcessing = isProcessingSkipProgramId === p.id}
-                                            {@const ch = channelStore.getChannel(p.channelId)}
+                                            {const reserve = $derived(previewReservesMap.get(p.id))}
+                                            {const isProcessing = $derived(isProcessingSkipProgramId === p.id)}
+                                            {const ch = $derived(channelStore.getChannel(p.channelId))}
                                             <tr
                                                 class="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40 {reserve?.isSkip
                                                     ? 'opacity-60 bg-slate-50/50 dark:bg-slate-900/40'
@@ -1959,7 +1955,7 @@
                                                             ch?.channelType,
                                                         )}"
                                                     >
-                                                        {channelStore.getChannelName(p.channelId)}
+                                                        {ch?.name ?? channelStore.getChannelName(p.channelId)}
                                                     </span>
                                                 </td>
 

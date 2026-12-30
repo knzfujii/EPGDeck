@@ -481,12 +481,13 @@
             <!-- モバイル表示: カード型ルールリスト (md:hidden) -->
             <div class="flex flex-col gap-3 md:hidden">
                 {#each filteredRules as r}
-                    {@const isEnabled = r.reserveOption?.enable !== false}
-                    {@const opt = r.searchOption || {}}
-                    {@const save = r.saveOption}
-                    {@const enc = r.encodeOption}
-                    {@const genreId = opt.genres?.[0]?.genre}
-                    {@const prio = r.reserveOption?.priority ?? 5}
+                    {const isEnabled = $derived(r.reserveOption?.enable !== false)}
+                    {const opt = $derived(r.searchOption || {})}
+                    {const save = $derived(r.saveOption)}
+                    {const enc = $derived(r.encodeOption)}
+                    {const genreId = $derived(opt.genres?.[0]?.genre)}
+                    {const prio = $derived(r.reserveOption?.priority ?? 5)}
+                    {const reservesCount = $derived(r.reservesCnt ?? ruleReservesMap[r.id] ?? 0)}
                     <div
                         id="rule-card-{r.id}"
                         data-rule-id={r.id}
@@ -566,11 +567,11 @@
                                     {/if}
                                 </span>
 
-                                {#if (r.reservesCnt ?? ruleReservesMap[r.id] ?? 0) > 0}
+                                {#if reservesCount > 0}
                                     <span
                                         class="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-black text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-900/60"
                                     >
-                                        {r.reservesCnt ?? ruleReservesMap[r.id] ?? 0} 件
+                                        {reservesCount} 件
                                     </span>
                                 {:else}
                                     <span class="text-xs text-slate-400 font-medium">0 件</span>
@@ -581,7 +582,7 @@
                         <!-- 2行目: 検索条件タグ・除外キーワード -->
                         <div class="mt-2.5 flex items-center gap-1.5 flex-wrap text-xs">
                             {#if r.isTimeSpecification || (opt.times && opt.times.length > 0)}
-                                {@const timeText = formatRuleTime(opt.times, r.isTimeSpecification)}
+                                {const timeText = $derived(formatRuleTime(opt.times, r.isTimeSpecification))}
                                 {#if timeText}
                                     <span
                                         class="rounded-md bg-sky-50 px-1.5 py-0.5 font-bold text-sky-700 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 flex items-center gap-1"
@@ -781,12 +782,13 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                             {#each filteredRules as r}
-                                {@const isEnabled = r.reserveOption?.enable !== false}
-                                {@const opt = r.searchOption || {}}
-                                {@const save = r.saveOption}
-                                {@const enc = r.encodeOption}
-                                {@const genreId = opt.genres?.[0]?.genre}
-                                {@const prio = r.reserveOption?.priority ?? 5}
+                                {const isEnabled = $derived(r.reserveOption?.enable !== false)}
+                                {const opt = $derived(r.searchOption || {})}
+                                {const save = $derived(r.saveOption)}
+                                {const enc = $derived(r.encodeOption)}
+                                {const genreId = $derived(opt.genres?.[0]?.genre)}
+                                {const prio = $derived(r.reserveOption?.priority ?? 5)}
+                                {const reservesCount = $derived(r.reservesCnt ?? ruleReservesMap[r.id] ?? 0)}
                                 <tr
                                     id="rule-item-{r.id}"
                                     data-rule-id={r.id}
@@ -837,7 +839,9 @@
                                                 {opt.keyword || '(全番組)'}
                                             </span>
                                             {#if r.isTimeSpecification || (opt.times && opt.times.length > 0)}
-                                                {@const timeText = formatRuleTime(opt.times, r.isTimeSpecification)}
+                                                {const timeText = $derived(
+                                                    formatRuleTime(opt.times, r.isTimeSpecification),
+                                                )}
                                                 {#if timeText}
                                                     <span
                                                         class="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 flex items-center gap-1"
@@ -1045,11 +1049,11 @@
 
                                     <!-- 予約数 -->
                                     <td class="px-4 py-3.5 text-center font-bold">
-                                        {#if (r.reservesCnt ?? ruleReservesMap[r.id] ?? 0) > 0}
+                                        {#if reservesCount > 0}
                                             <span
                                                 class="inline-flex items-center justify-center rounded-full bg-blue-50 px-3 py-1 text-xs font-black text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-900/60"
                                             >
-                                                {r.reservesCnt ?? ruleReservesMap[r.id] ?? 0} 件
+                                                {reservesCount} 件
                                             </span>
                                         {:else}
                                             <span class="text-xs text-slate-400 font-medium">0 件</span>

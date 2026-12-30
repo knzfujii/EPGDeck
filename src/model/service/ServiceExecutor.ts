@@ -3,9 +3,63 @@ import * as containerSetter from '../ModelContainerSetter.js';
 
 containerSetter.set(container);
 
-const config = container.configuration.getConfig();
 const loggerModel = container.loggerModel;
-loggerModel.initialize('Service', config.log);
+// Service プロセスは直接ファイル出力せず、親プロセス（Operator）へ IPC 転送して単一ライターで書き込む
+loggerModel.initialize('Service', { file: { enabled: false } });
+
+let pendingLogSends = 0;
+const flushWaiters: Array<() => void> = [];
+const notifyIfFlushed = () => {
+    if (pendingLogSends === 0 && flushWaiters.length > 0) {
+        const waiters = flushWaiters.splice(0, flushWaiters.length);
+        for (const resolve of waiters) {
+            resolve();
+        }
+    }
+};
+
+loggerModel.onLog(entry => {
+    if (typeof process.send !== 'undefined' && process.connected) {
+        pendingLogSends++;
+        try {
+            process.send({ type: 'pushLog', entry }, undefined, undefined, () => {
+                pendingLogSends = Math.max(0, pendingLogSends - 1);
+                notifyIfFlushed();
+            });
+        } catch {
+            pendingLogSends = Math.max(0, pendingLogSends - 1);
+            notifyIfFlushed();
+        }
+    }
+});
+
+const flushPendingLogs = (timeoutMs: number = 500): Promise<void> => {
+    if (pendingLogSends === 0) {
+        return Promise.resolve();
+    }
+
+    return new Promise<void>(resolve => {
+        let done = false;
+        const finish = () => {
+            if (!done) {
+                done = true;
+                clearTimeout(timer);
+                resolve();
+            }
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        flushWaiters.push(finish);
+    });
+};
+
+const config = container.configuration.getConfig();
+loggerModel.initialize('Service', {
+    ...config.log,
+    file: {
+        ...config.log?.file,
+        enabled: false,
+    },
+});
 
 // IPCClient を取得してメッセージ受信開始
 void container.ipcClient;
@@ -46,6 +100,7 @@ const cleanExit = async (reason: string) => {
     }
 
     try {
+        await flushPendingLogs();
         await loggerModel.close();
     } catch {
         // ignore

@@ -205,14 +205,34 @@ export default class LoggerModel implements ILoggerModel {
     }
 
     /**
-     * Logger を返す
+     * Logger を返す（明示的な initialize() 呼び出し前はファイルストリームを開かない）
      */
     public getLogger(): ILogger {
         if (this.logger === null) {
-            this.initialize();
+            this.logger = {
+                system: this.createCategory('system'),
+                access: this.createCategory('access'),
+                stream: this.createCategory('stream'),
+                encode: this.createCategory('encode'),
+            };
         }
 
-        return this.logger!;
+        return this.logger;
+    }
+
+    /**
+     * 外部プロセス（Service / EPGUpdater 等）から IPC 経由で受信したログをファイルへ出力する
+     * ※ 単一ライター運用（Operator のみが rotating-file-stream を保持）用
+     */
+    public writeExternalEntry(entry: LogEntry): void {
+        if (!this.config.file?.enabled || !this.config.file.path) {
+            return;
+        }
+
+        const timeStr = this.formatDate(new Date(entry.timestamp));
+        const levelUpper = entry.level.toUpperCase();
+        const logLine = `${timeStr} [${levelUpper}] [${entry.process}][${entry.category}] ${entry.message}\n`;
+        this.writeLineToFile(logLine);
     }
 
     public onLog(listener: (entry: LogEntry) => void): () => void {
@@ -290,39 +310,8 @@ export default class LoggerModel implements ILoggerModel {
         }
 
         // ファイル出力 (rotating-file-stream)
-        if (this.config.file?.enabled && this.config.file.path) {
-            if (this.circuitBreakerOpenUntil > 0) {
-                if (Date.now() < this.circuitBreakerOpenUntil) {
-                    // サーキットブレーカー開放中（ファイル出力をスキップ）
-                } else {
-                    // 遮断期間終了：再試行
-                    this.circuitBreakerOpenUntil = 0;
-                    this.consecutiveFileErrors = 0;
-                    this.setupFileStream();
-                }
-            }
-
-            const targetStream = this.fileStream;
-            if (targetStream && !targetStream.destroyed && !targetStream.writableEnded) {
-                const logLine = `${timeStr} [${levelUpper}] [${this.currentProcess}][${category}] ${formattedMsg}\n`;
-                try {
-                    targetStream.write(logLine, err => {
-                        if (targetStream !== this.fileStream) {
-                            return;
-                        }
-                        if (err) {
-                            this.handleFileError(err);
-                        } else {
-                            this.consecutiveFileErrors = 0;
-                        }
-                    });
-                } catch (err) {
-                    if (targetStream === this.fileStream) {
-                        this.handleFileError(err);
-                    }
-                }
-            }
-        }
+        const logLine = `${timeStr} [${levelUpper}] [${this.currentProcess}][${category}] ${formattedMsg}\n`;
+        this.writeLineToFile(logLine);
 
         // リスナー通知
         for (const listener of this.listeners) {
@@ -330,6 +319,46 @@ export default class LoggerModel implements ILoggerModel {
                 listener(entry);
             } catch {
                 // ignore
+            }
+        }
+    }
+
+    /**
+     * フォーマット済みログ行をファイルストリームへ書き込む（サーキットブレーカー保護付き）
+     */
+    private writeLineToFile(logLine: string): void {
+        if (!this.config.file?.enabled || !this.config.file.path) {
+            return;
+        }
+
+        if (this.circuitBreakerOpenUntil > 0) {
+            if (Date.now() < this.circuitBreakerOpenUntil) {
+                // サーキットブレーカー開放中（ファイル出力をスキップ）
+                return;
+            }
+            // 遮断期間終了：再試行
+            this.circuitBreakerOpenUntil = 0;
+            this.consecutiveFileErrors = 0;
+            this.setupFileStream();
+        }
+
+        const targetStream = this.fileStream;
+        if (targetStream && !targetStream.destroyed && !targetStream.writableEnded) {
+            try {
+                targetStream.write(logLine, err => {
+                    if (targetStream !== this.fileStream) {
+                        return;
+                    }
+                    if (err) {
+                        this.handleFileError(err);
+                    } else {
+                        this.consecutiveFileErrors = 0;
+                    }
+                });
+            } catch (err) {
+                if (targetStream === this.fileStream) {
+                    this.handleFileError(err);
+                }
             }
         }
     }

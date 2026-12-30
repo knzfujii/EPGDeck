@@ -13,8 +13,10 @@ import IThumbnailManageModel from '../operator/thumbnail/IThumbnailManageModel.j
 import IRecordedDB from '../db/IRecordedDB.js';
 import IReserveDB from '../db/IReserveDB.js';
 import { LogEntry } from '../ILogger.js';
+import ILoggerModel from '../ILoggerModel.js';
 import IIPCServer from './IIPCServer.js';
 import {
+    ChildPushLogMessage,
     IPCArgsMap,
     IPCResponseMap,
     OperatorEncodeEventFunctions,
@@ -48,6 +50,7 @@ export default class IPCServer implements IIPCServer {
     private encodeEvent: IOperatorEncodeEvent;
     private recordedDB: IRecordedDB;
     private reserveDB: IReserveDB;
+    private loggerModel: ILoggerModel;
     private child: ChildProcess | null = null;
     private functions: {
         [M in ModelName]?: Record<string, (msg: SendMessage<any, any>) => Promise<unknown>>;
@@ -63,6 +66,7 @@ export default class IPCServer implements IIPCServer {
         encodeEvent: IOperatorEncodeEvent,
         recordedDB: IRecordedDB,
         reserveDB: IReserveDB,
+        loggerModel: ILoggerModel,
     ) {
         this.reservationManage = reservationManage;
         this.recordedManage = recordedManage;
@@ -73,6 +77,7 @@ export default class IPCServer implements IIPCServer {
         this.encodeEvent = encodeEvent;
         this.recordedDB = recordedDB;
         this.reserveDB = reserveDB;
+        this.loggerModel = loggerModel;
 
         this.init();
     }
@@ -86,25 +91,32 @@ export default class IPCServer implements IIPCServer {
             }
         });
 
-        this.child.on('message', async (msg: SendMessage) => {
-            const modelFunctions = this.functions[msg.model as ModelName];
-            if (typeof modelFunctions !== 'undefined' && typeof modelFunctions[msg.func] !== 'undefined') {
+        this.child.on('message', async (msg: SendMessage | ChildPushLogMessage) => {
+            if ('type' in msg && msg.type === 'pushLog') {
+                // 子プロセス（Service）からのログを単一ライター（Operator）でファイル出力
+                this.loggerModel.writeExternalEntry(msg.entry);
+                return;
+            }
+
+            const sendMsg = msg as SendMessage;
+            const modelFunctions = this.functions[sendMsg.model as ModelName];
+            if (typeof modelFunctions !== 'undefined' && typeof modelFunctions[sendMsg.func] !== 'undefined') {
                 // 指定された関数が存在するなら実行
                 try {
-                    const result = await modelFunctions[msg.func](msg);
+                    const result = await modelFunctions[sendMsg.func](sendMsg);
                     this.reply({
-                        id: msg.id,
+                        id: sendMsg.id,
                         result: result,
                     });
                 } catch (err: any) {
                     this.reply({
-                        id: msg.id,
+                        id: sendMsg.id,
                         error: err.message,
                     });
                 }
             } else {
                 this.reply({
-                    id: msg.id,
+                    id: sendMsg.id,
                     error: 'IPCFunctionError',
                 });
             }

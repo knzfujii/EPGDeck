@@ -15,6 +15,7 @@ describe('IPC Subsystem Unit Tests', () => {
         let dummyEncodeEvent: any;
         let dummyRecordedDB: any;
         let dummyReserveDB: any;
+        let dummyLoggerModel: any;
         let mockChild: any;
         let server: IPCServer;
 
@@ -62,6 +63,9 @@ describe('IPC Subsystem Unit Tests', () => {
             };
             dummyRecordedDB = {};
             dummyReserveDB = {};
+            dummyLoggerModel = {
+                writeExternalEntry: vi.fn(),
+            };
 
             const emitter = new EventEmitter();
             mockChild = Object.assign(emitter, {
@@ -79,6 +83,7 @@ describe('IPC Subsystem Unit Tests', () => {
                 dummyEncodeEvent,
                 dummyRecordedDB,
                 dummyReserveDB,
+                dummyLoggerModel,
             );
             server.register(mockChild);
         });
@@ -195,6 +200,24 @@ describe('IPC Subsystem Unit Tests', () => {
             });
         });
 
+        it('writes child pushLog messages via loggerModel.writeExternalEntry without sending reply', async () => {
+            const logEntry = {
+                id: 1,
+                timestamp: Date.UTC(2026, 0, 1, 12, 0, 0),
+                process: 'Service',
+                category: 'encode',
+                level: 'info',
+                message: 'encode completed',
+            };
+
+            mockChild.emit('message', { type: 'pushLog', entry: logEntry });
+            await new Promise(r => setTimeout(r, 10));
+
+            expect(dummyLoggerModel.writeExternalEntry).toHaveBeenCalledTimes(1);
+            expect(dummyLoggerModel.writeExternalEntry).toHaveBeenCalledWith(logEntry);
+            expect(mockChild.send).not.toHaveBeenCalled();
+        });
+
         it('throws ChildIsNull when setEncode called without child process', () => {
             const unregServer = new IPCServer(
                 dummyReservationManage,
@@ -206,6 +229,7 @@ describe('IPC Subsystem Unit Tests', () => {
                 dummyEncodeEvent,
                 dummyRecordedDB,
                 dummyReserveDB,
+                dummyLoggerModel,
             );
 
             expect(() => unregServer.setEncode({} as any)).toThrow('ChildIsNull');

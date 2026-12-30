@@ -270,4 +270,107 @@ describe('Logger & LogManageModel Tests', () => {
             fs.rmSync(testDir, { recursive: true, force: true });
         }
     });
+
+    it('LoggerModel should not open a file stream before explicit initialize() is called', () => {
+        const loggerModel = new LoggerModel();
+        const log = loggerModel.getLogger();
+        expect(log).toBeDefined();
+        expect((loggerModel as any).fileStream).toBeNull();
+    });
+
+    it('LoggerModel.writeExternalEntry should unify multi-process logs into a single file across rotations without re-emitting listeners', async () => {
+        const fs = await import('fs');
+        const path = await import('path');
+        const testDir = `/tmp/epgdeck_test_single_writer_${Date.now()}`;
+        const logFilePath = path.join(testDir, 'epgdeck.log');
+        const loggerModel = new LoggerModel();
+
+        try {
+            loggerModel.initialize('Operator', {
+                level: 'info',
+                console: false,
+                file: {
+                    enabled: true,
+                    path: logFilePath,
+                    maxSize: 1024,
+                    backups: 3,
+                },
+            });
+
+            const fileStream = (loggerModel as any).fileStream;
+            const rotatedPromise = new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Rotation timeout')), 3000);
+                fileStream.once('rotated', () => {
+                    clearTimeout(timer);
+                    resolve();
+                });
+            });
+
+            const emitted: LogEntry[] = [];
+            loggerModel.onLog(entry => emitted.push(entry));
+
+            const log = loggerModel.getLogger();
+            const baseTs = Date.UTC(2026, 0, 1, 0, 0, 0);
+
+            // 3 プロセス混在で 1024B を確実に超えさせ、1 回目のローテーションを発生させる
+            log.system.info(`operator-pre ${'x'.repeat(400)}`);
+            loggerModel.writeExternalEntry({
+                id: 1,
+                timestamp: baseTs,
+                process: 'Service',
+                category: 'encode',
+                level: 'info',
+                message: `service-pre ${'y'.repeat(400)}`,
+            });
+            loggerModel.writeExternalEntry({
+                id: 2,
+                timestamp: baseTs + 500,
+                process: 'EPGUpdater',
+                category: 'system',
+                level: 'info',
+                message: `epg-pre ${'z'.repeat(400)}`,
+            });
+
+            // ローテーション完了イベントを待機
+            await rotatedPromise;
+
+            // writeExternalEntry はリスナーを再発火しない（IPC 無限ループ防止）
+            expect(emitted.length).toBe(1);
+            expect(emitted.every(e => e.process === 'Operator')).toBe(true);
+
+            // ローテーション完了後に全3プロセスからの最終ログを出力
+            log.system.info('final-operator-marker');
+            loggerModel.writeExternalEntry({
+                id: 9001,
+                timestamp: baseTs + 60000,
+                process: 'Service',
+                category: 'system',
+                level: 'info',
+                message: 'final-service-marker',
+            });
+            loggerModel.writeExternalEntry({
+                id: 9002,
+                timestamp: baseTs + 61000,
+                process: 'EPGUpdater',
+                category: 'system',
+                level: 'info',
+                message: 'final-epg-marker',
+            });
+
+            await loggerModel.close();
+
+            // ローテーションが発生してバックアップファイルが作られていること
+            const files = fs.readdirSync(testDir);
+            expect(files.length).toBeGreaterThan(1);
+
+            // ローテーション後の最新アクティブファイル（epgdeck.log）に3プロセスすべての最終ログが集約されていること
+            const activeContent = fs.readFileSync(logFilePath, 'utf-8');
+            expect(activeContent).toContain('[INFO] [Operator][system] final-operator-marker');
+            expect(activeContent).toContain('[INFO] [Service][system] final-service-marker');
+            expect(activeContent).toContain('[INFO] [EPGUpdater][system] final-epg-marker');
+        } finally {
+            await loggerModel.close();
+            fs.rmSync(testDir, { recursive: true, force: true });
+        }
+    });
 });

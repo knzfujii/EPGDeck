@@ -98,6 +98,10 @@ describe('Operator Graceful Shutdown Sequence Tests', () => {
         expect(mockLog.system.info).toHaveBeenCalledWith('received SIGTERM, shutting down gracefully...');
         expect(mockStorageManage.stop).toHaveBeenCalled();
         expect(mockServiceChild.kill).toHaveBeenCalledWith('SIGTERM');
+        expect(mockServiceChild.removeAllListeners).toHaveBeenCalledWith('exit');
+        expect(mockServiceChild.removeAllListeners).toHaveBeenCalledWith('error');
+        expect(mockServiceChild.removeAllListeners).not.toHaveBeenCalledWith();
+        expect(mockServiceChild.removeAllListeners).not.toHaveBeenCalledWith('message');
         expect(mockRecordingManage.stopAll).toHaveBeenCalled();
         expect(mockDrizzleOperator.closeConnection).toHaveBeenCalled();
         expect(mockLoggerModel.close).toHaveBeenCalled();

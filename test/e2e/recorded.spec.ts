@@ -1791,4 +1791,192 @@ test.describe('Recorded List Page (/recorded)', () => {
         expect(pageErrors).toEqual([]);
         expect(consoleErrors).toEqual([]);
     });
+
+    test('should keep latest search results when an earlier search resolves later (race condition guard)', async ({
+        page,
+    }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        let markSlowRequestStarted!: () => void;
+        const slowRequestStarted = new Promise<void>(resolve => {
+            markSlowRequestStarted = resolve;
+        });
+
+        let releaseSlowResponse!: () => void;
+        const slowResponseGate = new Promise<void>(resolve => {
+            releaseSlowResponse = resolve;
+        });
+
+        const buildItem = (id: number, name: string) => ({
+            id,
+            channelId: 1,
+            startAt: Date.now() - 3600000 * 2,
+            endAt: Date.now() - 3600000 * 1,
+            name,
+            description: `${name}の説明`,
+            isRecording: false,
+            isEncoding: false,
+            isProtected: false,
+            videoFiles: [{ id, name: 'default', filename: `file_${id}.ts`, type: 'ts', size: 1024 * 1024 * 100 }],
+        });
+
+        await page.route('**/api/recorded*', async route => {
+            if (route.request().method() !== 'GET') {
+                await route.continue();
+                return;
+            }
+            const url = new URL(route.request().url());
+            const kw = url.searchParams.get('keyword');
+
+            if (kw === '遅い検索') {
+                markSlowRequestStarted();
+                await slowResponseGate;
+                await route
+                    .fulfill({
+                        status: 200,
+                        contentType: 'application/json',
+                        body: JSON.stringify({
+                            records: [buildItem(9991, '遅い検索ヒット番組')],
+                            total: 1,
+                        }),
+                    })
+                    .catch(() => {});
+                return;
+            }
+
+            if (kw === '速い検索') {
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        records: [buildItem(9992, '速い検索ヒット番組')],
+                        total: 1,
+                    }),
+                });
+                return;
+            }
+
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    records: [buildItem(9990, '初期番組')],
+                    total: 1,
+                }),
+            });
+        });
+
+        await page.goto('/recorded');
+        await expect(page.getByText('初期番組', { exact: true })).toBeVisible();
+
+        const searchInput = page.getByPlaceholder('録画を検索...');
+
+        // 1回目の検索（遅いレスポンス）を開始
+        await searchInput.fill('遅い検索');
+        await searchInput.press('Enter');
+        await slowRequestStarted;
+
+        // 1回目の完了前に2回目の検索（速いレスポンス）を実行
+        await searchInput.fill('速い検索');
+        await searchInput.press('Enter');
+        await expect(page).toHaveURL(/keyword=%E9%80%9F%E3%81%84%E6%A4%9C%E7%B4%A2/);
+        await expect(page.getByText('速い検索ヒット番組', { exact: true })).toBeVisible();
+
+        // 遅延していた1回目のレスポンスを解放しても、最新（2回目）の結果が維持されること
+        releaseSlowResponse();
+        await page.waitForTimeout(150);
+
+        await expect(page.getByText('速い検索ヒット番組', { exact: true })).toBeVisible();
+        await expect(page.getByText('遅い検索ヒット番組', { exact: true })).not.toBeVisible();
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
+
+    test('should ignore Enter and Escape during IME composition in recorded search input', async ({ page }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        const requestedKeywords: Array<string | null> = [];
+        await page.route('**/api/recorded*', async route => {
+            if (route.request().method() !== 'GET') {
+                await route.continue();
+                return;
+            }
+            const url = new URL(route.request().url());
+            requestedKeywords.push(url.searchParams.get('keyword'));
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ records: [], total: 0 }),
+            });
+        });
+
+        await page.goto('/recorded');
+        await page.waitForLoadState('networkidle');
+        requestedKeywords.length = 0;
+
+        const searchInput = page.getByPlaceholder('録画を検索...');
+        await searchInput.fill('変換中ワード');
+
+        // 1. IME 変換中の Enter（isComposing: true / keyCode: 229）は無視される
+        await searchInput.evaluate(el => {
+            el.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }),
+            );
+            const safariConfirmEvent = new KeyboardEvent('keydown', {
+                key: 'Enter',
+                isComposing: false,
+                bubbles: true,
+                cancelable: true,
+            });
+            Object.defineProperty(safariConfirmEvent, 'keyCode', { value: 229 });
+            el.dispatchEvent(safariConfirmEvent);
+        });
+
+        await page.waitForTimeout(100);
+        expect(page.url()).not.toContain('keyword=');
+        expect(requestedKeywords).toEqual([]);
+
+        // 2. IME 変換中の Escape はクリアを誤爆させない
+        await searchInput.evaluate(el => {
+            el.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }),
+            );
+        });
+        await expect(searchInput).toHaveValue('変換中ワード');
+
+        // 3. 通常の Enter は従来通り検索を実行する
+        await searchInput.press('Enter');
+        await expect(page).toHaveURL(/keyword=%E5%A4%89%E6%8F%9B%E4%B8%AD%E3%83%AF%E3%83%BC%E3%83%89/);
+        await expect.poll(() => requestedKeywords.includes('変換中ワード')).toBe(true);
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
 });

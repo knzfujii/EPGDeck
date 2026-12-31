@@ -94,7 +94,7 @@ export default class VideoApiModel implements IVideoApiModel {
         }
 
         return {
-            name: encodeURIComponent(path.basename(video.filePath) + '.m3u8'),
+            name: path.basename(video.filePath) + '.m3u8',
             playList: this.apiUtil.createM3U8PlayListStr({
                 host: host,
                 isSecure: isSecure,
@@ -161,6 +161,7 @@ export default class VideoApiModel implements IVideoApiModel {
     }
 
     private vttCache: Map<number, { vtt: string; mtimeMs: number }> = new Map();
+    private vttInFlight: Map<number, Promise<string>> = new Map();
 
     /**
      * 指定した videoFileId の WebVTT 形式字幕テキストを取得する (ファイルレス・インメモリキャッシュ)
@@ -180,40 +181,61 @@ export default class VideoApiModel implements IVideoApiModel {
                 return cached.vtt;
             }
 
+            const inflight = this.vttInFlight.get(videoFileId);
+            if (inflight) {
+                return await inflight;
+            }
+
             const ffmpegPath = this.configuration.getConfig().encode.binaries.ffmpeg || '/usr/bin/ffmpeg';
 
-            // FFmpeg で字幕ストリームを WebVTT 形式で抽出 (pipe:1)
-            const vtt = await new Promise<string>(resolve => {
-                const child = spawn(ffmpegPath, ['-i', fullPath, '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'], {
-                    windowsHide: true,
+            const extractionPromise = (async (): Promise<string> => {
+                // FFmpeg で字幕ストリームを WebVTT 形式で抽出 (pipe:1)
+                const vtt = await new Promise<string>(resolve => {
+                    const child = spawn(ffmpegPath, ['-i', fullPath, '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'], {
+                        windowsHide: true,
+                        stdio: ['ignore', 'pipe', 'ignore'],
+                    });
+                    let settled = false;
+                    let stdoutData = '';
+                    const finish = (result: string) => {
+                        if (settled) return;
+                        settled = true;
+                        resolve(result);
+                    };
+                    child.stdout?.on('data', chunk => {
+                        stdoutData += chunk.toString();
+                    });
+                    child.on('close', code => {
+                        if (code === 0 && stdoutData.trim().startsWith('WEBVTT')) {
+                            finish(stdoutData);
+                        } else {
+                            // 字幕なしまたはエラー時は空の有効な WEBVTT を返す
+                            finish('WEBVTT\n\n');
+                        }
+                    });
+                    child.on('error', () => {
+                        finish('WEBVTT\n\n');
+                    });
                 });
-                let stdoutData = '';
-                child.stdout.on('data', chunk => {
-                    stdoutData += chunk.toString();
-                });
-                child.on('close', code => {
-                    if (code === 0 && stdoutData.trim().startsWith('WEBVTT')) {
-                        resolve(stdoutData);
-                    } else {
-                        // 字幕なしまたはエラー時は空の有効な WEBVTT を返す
-                        resolve('WEBVTT\n\n');
+
+                // キャッシュ上限管理 (最大100件)
+                if (this.vttCache.size > 100) {
+                    const firstKey = this.vttCache.keys().next().value;
+                    if (typeof firstKey !== 'undefined') {
+                        this.vttCache.delete(firstKey);
                     }
-                });
-                child.on('error', () => {
-                    resolve('WEBVTT\n\n');
-                });
-            });
-
-            // キャッシュ上限管理 (最大100件)
-            if (this.vttCache.size > 100) {
-                const firstKey = this.vttCache.keys().next().value;
-                if (typeof firstKey !== 'undefined') {
-                    this.vttCache.delete(firstKey);
                 }
-            }
-            this.vttCache.set(videoFileId, { vtt, mtimeMs: stat.mtimeMs });
+                this.vttCache.set(videoFileId, { vtt, mtimeMs: stat.mtimeMs });
 
-            return vtt;
+                return vtt;
+            })();
+
+            this.vttInFlight.set(videoFileId, extractionPromise);
+            try {
+                return await extractionPromise;
+            } finally {
+                this.vttInFlight.delete(videoFileId);
+            }
         } catch (e) {
             return 'WEBVTT\n\n';
         }

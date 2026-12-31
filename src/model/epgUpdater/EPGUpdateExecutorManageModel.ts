@@ -157,6 +157,9 @@ export default class EPGUpdateExecutorManageModel implements IEPGUpdateExecutorM
 
         this.log.system.warn(`epg updater will restart in ${delay}ms (retry count: ${this.restartCount})...`);
 
+        if (this.restartTimer !== null) {
+            clearTimeout(this.restartTimer);
+        }
         this.restartTimer = setTimeout(() => {
             this.restartTimer = null;
             this.execute().catch(err => {

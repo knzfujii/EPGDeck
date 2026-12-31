@@ -289,7 +289,7 @@ export default class ThumbnailManageModel implements IThumbnailManageModel {
         const parentDir = path.resolve(path.dirname(filePath));
         const resolvedBaseDir = path.resolve(baseDir);
 
-        if (parentDir !== resolvedBaseDir && parentDir.startsWith(resolvedBaseDir)) {
+        if (parentDir !== resolvedBaseDir && parentDir.startsWith(resolvedBaseDir + path.sep)) {
             try {
                 if (await FileUtil.isEmptyDirectory(parentDir)) {
                     await fs.promises.rmdir(parentDir);

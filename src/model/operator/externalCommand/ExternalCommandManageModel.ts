@@ -272,7 +272,7 @@ export default class ExternalCommandManageModel implements IExternalCommandManag
 
         const channel = await this.channelDB.findId(recorded.channelId);
         const videoFilePath =
-            typeof recorded.videoFiles === 'undefined' || recorded.videoFiles.length < 0
+            typeof recorded.videoFiles === 'undefined' || recorded.videoFiles.length === 0
                 ? null
                 : await this.videoUtil.getFullFilePathFromId(recorded.videoFiles[0].id);
 

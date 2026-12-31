@@ -281,11 +281,17 @@ export default class RecordedManageModel implements IRecordedManageModel {
 
         // サブディレクトリ
         let dirPath = parentDirPath;
+        let formattedSubDir: string | undefined;
         if (typeof option.subDirectory !== 'undefined') {
-            dirPath = path.join(
-                dirPath,
-                await this.recordingUtilModel.formatFilePathString(option.subDirectory, recorded),
-            );
+            formattedSubDir = await this.recordingUtilModel.formatFilePathString(option.subDirectory, recorded);
+            dirPath = path.join(dirPath, formattedSubDir);
+
+            const resolvedParentDir = path.resolve(parentDirPath);
+            const resolvedDirPath = path.resolve(dirPath);
+            if (resolvedDirPath !== resolvedParentDir && !resolvedDirPath.startsWith(resolvedParentDir + path.sep)) {
+                await FileUtil.unlink(option.filePath).catch(() => {});
+                throw new Error('InvalidSubDirectory');
+            }
 
             // check dir
             try {
@@ -298,7 +304,8 @@ export default class RecordedManageModel implements IRecordedManageModel {
         }
 
         // コピー先のファイルパスを生成する
-        const filePath = await this.getUploadedVideoFilePath(dirPath, option.fileName);
+        const safeFileName = path.basename(option.fileName);
+        const filePath = await this.getUploadedVideoFilePath(dirPath, safeFileName);
 
         // アップロードされたファイルを保存先へ移動する
         try {
@@ -323,13 +330,7 @@ export default class RecordedManageModel implements IRecordedManageModel {
             const videoFileId = await this.addVideoFile({
                 recordedId: option.recordedId,
                 parentDirectoryName: option.parentDirectoryName,
-                filePath:
-                    typeof option.subDirectory === 'undefined'
-                        ? fileName
-                        : path.join(
-                              await this.recordingUtilModel.formatFilePathString(option.subDirectory, recorded),
-                              fileName,
-                          ),
+                filePath: typeof formattedSubDir === 'undefined' ? fileName : path.join(formattedSubDir, fileName),
                 type: option.fileType,
                 name: option.viewName,
             });
@@ -568,8 +569,21 @@ export default class RecordedManageModel implements IRecordedManageModel {
             if ((await this.checkFileExistence(videoFilePath)) === true) {
                 // ファイルが存在するなら索引に追加
                 fileIndex[videoFilePath] = true;
-                const parentDir = path.dirname(videoFilePath).replace(new RegExp(`\\${path.sep}$`), '');
-                dirIndex[parentDir] = true;
+                let currentDir = path.dirname(videoFilePath).replace(new RegExp(`\\${path.sep}$`), '');
+                const rootDir = this.videoUtil
+                    .getParentDirPath(video.parentDirectoryName)
+                    ?.replace(new RegExp(`\\${path.sep}$`), '');
+                while (true) {
+                    dirIndex[currentDir] = true;
+                    if (!rootDir || currentDir === rootDir) {
+                        break;
+                    }
+                    const nextDir = path.dirname(currentDir).replace(new RegExp(`\\${path.sep}$`), '');
+                    if (nextDir === currentDir || (nextDir !== rootDir && !nextDir.startsWith(rootDir + path.sep))) {
+                        break;
+                    }
+                    currentDir = nextDir;
+                }
             } else {
                 // ファイルが存在しないなら削除
                 await this.deleteVideoFile(video.id).catch(() => {});

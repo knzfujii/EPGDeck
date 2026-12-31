@@ -1,4 +1,3 @@
-import * as path from 'node:path';
 import StrUtil from '../../util/StrUtil.js';
 import { KodiInfo } from '../IConfigFile.js';
 import IConfiguration from '../IConfiguration.js';
@@ -35,7 +34,7 @@ export default class ApiUtil implements IApiUtil {
 
         return typeof config.server.subDirectory === 'undefined'
             ? baseHost
-            : path.join(baseHost, config.server.subDirectory);
+            : StrUtil.urlJoin(baseHost, config.server.subDirectory);
     }
 
     /**

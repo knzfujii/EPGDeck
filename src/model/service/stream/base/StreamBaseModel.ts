@@ -104,6 +104,7 @@ abstract class StreamBaseModel<T> implements IStreamBaseModel<T> {
 
         if (this.streamStopTimer !== null) {
             clearTimeout(this.streamStopTimer);
+            this.streamStopTimer = null;
         }
 
         this.emitExitStream();
@@ -141,7 +142,7 @@ abstract class StreamBaseModel<T> implements IStreamBaseModel<T> {
      * @param streamId: apid.StreamId
      */
     protected startCheckStreamEnable(streamId: apid.StreamId): void {
-        if (this.streamCheckTimer !== null && this.getStreamType().includes('HLS') === false) {
+        if (this.streamCheckTimer !== null || this.getStreamType().includes('HLS') === false) {
             return;
         }
 
@@ -246,6 +247,7 @@ abstract class StreamBaseModel<T> implements IStreamBaseModel<T> {
     protected setStopTimer(): void {
         if (this.streamStopTimer !== null) {
             clearTimeout(this.streamStopTimer);
+            this.streamStopTimer = null;
         }
 
         this.streamStopTimer = setTimeout(async () => {

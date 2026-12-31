@@ -49,20 +49,22 @@ class EncodeManageModel implements IEncodeManageModel {
 
         // 実行権取得
         const exeId = await this.executeManagementModel.getExecution(EncodeManageModel.ADD_ENCODE_PRIORITY);
+        let option: EncodeOption;
+        try {
+            // encoder を生成する
+            const encoder = await this.encoderModelProvider();
+            option = this.createEncodeOption(addOption);
+            encoder.setOption(option);
 
-        // encoder を生成する
-        const encoder = await this.encoderModelProvider();
-        const option = this.createEncodeOption(addOption);
-        encoder.setOption(option);
+            // queue に積む
+            this.waitQueue.push(encoder);
+            this.emitNeedsCheckQueue();
 
-        // queue に積む
-        this.waitQueue.push(encoder);
-        this.emitNeedsCheckQueue();
-
-        this.log.encode.info(`add new encode: ${option.encodeId}`);
-
-        // 実行権開放
-        this.executeManagementModel.unLockExecution(exeId);
+            this.log.encode.info(`add new encode: ${option.encodeId}`);
+        } finally {
+            // 実行権開放
+            this.executeManagementModel.unLockExecution(exeId);
+        }
 
         // イベント発行
         this.encodeEvent.emitAddEncode(option.encodeId);
@@ -107,60 +109,55 @@ class EncodeManageModel implements IEncodeManageModel {
             EncodeManageModel.CREATE_ENCODING_PROCESS_PRIORITY,
         );
 
-        // runningQueue がロック中 or 同時エンコード最大数に達している or waitQueue が空の場合はスルー
-        if (this.runningQueue.length >= this.concurrentEncodeNum || this.waitQueue.length === 0) {
-            // 実行権開放
-            this.executeManagementModel.unLockExecution(exeId);
-
-            return;
-        }
-
-        // waitQueue から取り出す
-        const encoder = this.waitQueue.shift();
-        if (typeof encoder === 'undefined') {
-            // 実行権開放
-            this.executeManagementModel.unLockExecution(exeId);
-
-            return;
-        }
-
-        // encodeOption が無い場合は何もしない
-        const encodeOption = encoder.getEncodeOption();
-        if (encodeOption === null) {
-            // 実行権開放
-            this.executeManagementModel.unLockExecution(exeId);
-            this.log.encode.warn('encodeOption is null'); // encoder 生成時にセットされているはずなので警告を出す
-
-            return;
-        }
-
-        // runningQueue に積む
-        this.runningQueue.push(encoder);
-
-        // エンコード終了時の処理をセット
-        encoder.setOnFinish((isError, outputFilePath) => {
-            this.onFinish(isError, outputFilePath, encodeOption);
-        });
-
-        // エンコードプロセス開始
         let needsFinalize = false;
+        let failedEncodeId: apid.EncodeId | null = null;
         try {
-            await encoder.start();
-        } catch (err: any) {
-            this.log.encode.error(`create encode process error: ${encoder.getEncodeId()}`);
-            this.log.encode.error(err);
+            // runningQueue がロック中 or 同時エンコード最大数に達している or waitQueue が空の場合はスルー
+            if (this.runningQueue.length >= this.concurrentEncodeNum || this.waitQueue.length === 0) {
+                return;
+            }
 
-            needsFinalize = true;
+            // waitQueue から取り出す
+            const encoder = this.waitQueue.shift();
+            if (typeof encoder === 'undefined') {
+                return;
+            }
 
-            // エラー通知
-            this.encodeEvent.emitErrorEncode();
+            // encodeOption が無い場合は何もしない
+            const encodeOption = encoder.getEncodeOption();
+            if (encodeOption === null) {
+                this.log.encode.warn('encodeOption is null'); // encoder 生成時にセットされているはずなので警告を出す
+                return;
+            }
+
+            // runningQueue に積む
+            this.runningQueue.push(encoder);
+
+            // エンコード終了時の処理をセット
+            encoder.setOnFinish((isError, outputFilePath) => {
+                this.onFinish(isError, outputFilePath, encodeOption);
+            });
+
+            // エンコードプロセス開始
+            try {
+                await encoder.start();
+            } catch (err: any) {
+                this.log.encode.error(`create encode process error: ${encoder.getEncodeId()}`);
+                this.log.encode.error(err);
+
+                needsFinalize = true;
+                failedEncodeId = encodeOption.encodeId;
+
+                // エラー通知
+                this.encodeEvent.emitErrorEncode();
+            }
+        } finally {
+            // 実行権開放
+            this.executeManagementModel.unLockExecution(exeId);
         }
 
-        // 実行権開放
-        this.executeManagementModel.unLockExecution(exeId);
-
-        if (needsFinalize === true) {
-            await this.finalize(encodeOption.encodeId);
+        if (needsFinalize === true && failedEncodeId !== null) {
+            await this.finalize(failedEncodeId);
         }
     }
 
@@ -243,14 +240,15 @@ class EncodeManageModel implements IEncodeManageModel {
     private async finalize(encodeId: apid.EncodeId): Promise<void> {
         // 実行権取得
         const exeId = await this.executeManagementModel.getExecution(EncodeManageModel.CLEAR_QUEUE_PRIORITY);
-
-        // runningQueue から encodeId の要素を削除する
-        this.runningQueue = this.runningQueue.filter(q => {
-            return q.getEncodeId() !== encodeId;
-        });
-
-        // 実行権開放
-        this.executeManagementModel.unLockExecution(exeId);
+        try {
+            // runningQueue から encodeId の要素を削除する
+            this.runningQueue = this.runningQueue.filter(q => {
+                return q.getEncodeId() !== encodeId;
+            });
+        } finally {
+            // 実行権開放
+            this.executeManagementModel.unLockExecution(exeId);
+        }
 
         process.nextTick(() => {
             this.emitNeedsCheckQueue();
@@ -264,25 +262,26 @@ class EncodeManageModel implements IEncodeManageModel {
     public async cancel(encodeId: apid.EncodeId): Promise<void> {
         // 実行権取得
         const exeId = await this.executeManagementModel.getExecution(EncodeManageModel.CANCEL_ENCODE_PRIORITY);
+        try {
+            this.log.encode.info(`cancel encode: ${encodeId}`);
 
-        this.log.encode.info(`cancel encode: ${encodeId}`);
+            // runningQueue にあるので プロセスを殺す
+            const runningQueueItem = this.getRunningQueueItem(encodeId);
+            if (typeof runningQueueItem !== 'undefined') {
+                await runningQueueItem.cancel();
+            } else {
+                // waitQueue から削除
+                this.waitQueue = this.waitQueue.filter(q => {
+                    return q.getEncodeId() !== encodeId;
+                });
 
-        // runningQueue にあるので プロセスを殺す
-        const runningQueueItem = this.getRunningQueueItem(encodeId);
-        if (typeof runningQueueItem !== 'undefined') {
-            await runningQueueItem.cancel();
-        } else {
-            // waitQueue から削除
-            this.waitQueue = this.waitQueue.filter(q => {
-                return q.getEncodeId() !== encodeId;
-            });
-
-            process.nextTick(() => {
-                this.emitNeedsCheckQueue();
-            });
+                process.nextTick(() => {
+                    this.emitNeedsCheckQueue();
+                });
+            }
+        } finally {
+            this.executeManagementModel.unLockExecution(exeId);
         }
-
-        this.executeManagementModel.unLockExecution(exeId);
 
         // イベント発行
         this.encodeEvent.emitCancelEncode(encodeId);

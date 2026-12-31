@@ -392,4 +392,17 @@ describe('Hono REST API Integration Tests', () => {
             true,
         );
     });
+
+    it('does not expose project root under /streamfiles when streaming.tempDir is empty', async () => {
+        const emptyTempDirConfig = {
+            ...dummyConfig,
+            streaming: {
+                ...dummyConfig.streaming,
+                tempDir: '',
+            },
+        } as any;
+        const appWithEmptyStreamDir = createHonoApp(emptyTempDirConfig, dummyLog);
+        const res = await appWithEmptyStreamDir.request('/streamfiles/package.json');
+        expect(res.status).toBe(404);
+    });
 });

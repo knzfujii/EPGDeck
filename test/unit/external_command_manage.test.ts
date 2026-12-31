@@ -186,5 +186,25 @@ describe('ExternalCommandManageModel Tests', () => {
             expect(spawnedCommands[0].options.env.OUTPUTPATH).toBe('/record/video.mp4');
             expect(spawnedCommands[0].options.env.MODE).toBe('H.264');
         });
+
+        it('does not throw when recorded.videoFiles is an empty array', async () => {
+            const model = createModel();
+            const recorded = new Recorded();
+            recorded.id = 101;
+            recorded.channelId = 1;
+            recorded.name = 'Empty VideoFiles Show';
+            recorded.halfWidthName = 'Empty VideoFiles Show';
+            recorded.startAt = 1000;
+            recorded.endAt = 2000;
+            recorded.videoFiles = [];
+
+            model.addRecordingFinishCmd(recorded);
+
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            expect(spawnedCommands).toHaveLength(1);
+            expect(spawnedCommands[0].bin).toBe('/usr/local/bin/hook_rec_finish');
+            expect(spawnedCommands[0].options.env.RECPATH).toBeNull();
+        });
     });
 });

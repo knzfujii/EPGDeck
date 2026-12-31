@@ -48,6 +48,11 @@ export default class StorageManageModel implements IStorageManageModel {
             return;
         }
 
+        if (this.timerId !== null) {
+            clearInterval(this.timerId);
+            this.timerId = null;
+        }
+
         this.timerId = setInterval(async () => {
             await this.check(checkList).catch(err => {
                 this.isRunning = false;
@@ -94,8 +99,12 @@ export default class StorageManageModel implements IStorageManageModel {
                     try {
                         const cmds = ProcessUtil.parseCmdStr(l.limitCmd);
                         // 互換性のためここでは全ての環境変数を渡すため env は未指定
-                        spawn(cmds.bin, cmds.args, {
+                        const child = spawn(cmds.bin, cmds.args, {
                             stdio: 'ignore',
+                        });
+                        child.on('error', err => {
+                            this.log.system.error(`limit cmd error: ${l.limitCmd}`);
+                            this.log.system.error(err);
                         });
                     } catch (err: any) {
                         this.log.system.error(`limit cmd error: ${l.limitCmd}`);
@@ -166,6 +175,7 @@ export default class StorageManageModel implements IStorageManageModel {
     public stop(): void {
         if (this.timerId !== null) {
             clearInterval(this.timerId);
+            this.timerId = null;
         }
     }
 }

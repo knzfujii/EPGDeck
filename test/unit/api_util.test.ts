@@ -29,6 +29,19 @@ describe('ApiUtil', () => {
             const apiUtil = new ApiUtil(dummyConfig);
             expect(apiUtil.getHost('localhost:8888')).toBe('localhost:8888/epgdeck');
         });
+
+        it('should normalize leading and trailing slashes in subDirectory', () => {
+            const dummyConfig = {
+                getConfig: () => ({
+                    server: {
+                        subDirectory: '/epgdeck/',
+                    },
+                }),
+            } as unknown as IConfiguration;
+
+            const apiUtil = new ApiUtil(dummyConfig);
+            expect(apiUtil.getHost('localhost:8888')).toBe('localhost:8888/epgdeck');
+        });
     });
 
     describe('createM3U8PlayListStr', () => {

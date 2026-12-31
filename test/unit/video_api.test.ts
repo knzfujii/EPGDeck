@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EventEmitter } from 'events';
 import * as childProcess from 'child_process';
+import { Hono } from 'hono';
 import VideoApiModel from '../../src/model/api/video/VideoApiModel.js';
+import { responsePlayList } from '../../src/model/service/hono/HonoApiUtil.js';
 import FileUtil from '../../src/util/FileUtil.js';
 
 vi.mock('child_process');
@@ -174,6 +176,46 @@ describe('VideoApiModel - getVtt', () => {
         await videoApiModel.getVtt(102);
         expect(spawnSpy).toHaveBeenCalledTimes(103);
     });
+
+    it('should ignore stderr stdio and deduplicate concurrent in-flight getVtt requests', async () => {
+        mockVideoUtil.getFullFilePathFromId.mockResolvedValue('/path/to/concurrent.mp4');
+        vi.spyOn(FileUtil, 'stat').mockResolvedValue({ mtimeMs: 3000 } as any);
+
+        const mockStdout = new EventEmitter();
+        const mockChild = new EventEmitter() as any;
+        mockChild.stdout = mockStdout;
+
+        let finishSpawn!: () => void;
+        const spawnSpy = vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+            finishSpawn = () => {
+                mockStdout.emit('data', Buffer.from('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nShared\n'));
+                mockChild.emit('close', 0);
+            };
+            return mockChild;
+        });
+
+        const p1 = videoApiModel.getVtt(50);
+        const p2 = videoApiModel.getVtt(50);
+
+        // 両方が in-flight に到達した後に完了させる
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(spawnSpy).toHaveBeenCalledTimes(1);
+        expect(spawnSpy).toHaveBeenCalledWith(
+            '/usr/bin/ffmpeg',
+            ['/path/to/concurrent.mp4', '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'].flatMap((v, i) =>
+                i === 0 ? ['-i', v] : [v],
+            ),
+            expect.objectContaining({
+                windowsHide: true,
+                stdio: ['ignore', 'pipe', 'ignore'],
+            }),
+        );
+
+        finishSpawn();
+        const [vtt1, vtt2] = await Promise.all([p1, p2]);
+        expect(vtt1).toContain('Shared');
+        expect(vtt2).toBe(vtt1);
+    });
 });
 
 describe('VideoApiModel - getFullFilePath', () => {
@@ -267,5 +309,40 @@ describe('VideoApiModel - getDuration', () => {
     it('should throw error when video file is not found', async () => {
         mockVideoUtil.getFullFilePathFromId.mockResolvedValue(null);
         await expect(videoApiModel.getDuration(999)).rejects.toThrow('VideoFileIsUndefined');
+    });
+});
+
+describe('VideoApiModel - getM3u8', () => {
+    it('should return raw Japanese playlist filename without double URL encoding', async () => {
+        const videoFileDB = {
+            findId: vi.fn().mockResolvedValue({ id: 1, recordedId: 10, filePath: 'sub/テスト録画.ts' }),
+        };
+        const recordedDB = {
+            findId: vi.fn().mockResolvedValue({ id: 10, name: 'テスト番組', duration: 1800000 }),
+        };
+        const apiUtil = {
+            createM3U8PlayListStr: vi
+                .fn()
+                .mockReturnValue('#EXTM3U\n#EXTINF: 1800, テスト番組\nhttp://localhost/video'),
+        };
+        const model = new VideoApiModel(
+            {} as any,
+            videoFileDB as any,
+            recordedDB as any,
+            apiUtil as any,
+            {} as any,
+            {} as any,
+        );
+
+        const playlist = await model.getM3u8('localhost:8888', false, 1);
+        expect(playlist).not.toBeNull();
+        expect(playlist!.name).toBe('テスト録画.ts.m3u8');
+
+        const app = new Hono();
+        app.get('/playlist', c => responsePlayList(c, playlist!));
+        const res = await app.request('/playlist');
+        const disposition = res.headers.get('Content-Disposition') || '';
+        expect(disposition).toContain(encodeURIComponent('テスト録画.ts.m3u8'));
+        expect(disposition).not.toContain('%25');
     });
 });

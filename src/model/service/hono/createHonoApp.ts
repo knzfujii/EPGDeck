@@ -157,6 +157,9 @@ export const createHonoApp = (config: IConfigFile, log: ILogger): Hono => {
     ];
 
     for (const { prefix, dir } of staticDirs) {
+        if (!dir || dir.trim() === '') {
+            continue;
+        }
         app.get(`${prefix}/:filename`, async c => {
             const filename = c.req.param('filename');
             const resolvedDir = path.resolve(dir);
@@ -231,6 +234,8 @@ const getMimeType = (filePath: string): string => {
             return 'application/json';
         case '.png':
             return 'image/png';
+        case '.webp':
+            return 'image/webp';
         case '.jpg':
         case '.jpeg':
             return 'image/jpeg';

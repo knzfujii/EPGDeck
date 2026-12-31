@@ -1,4 +1,4 @@
-import { and, desc, eq, like } from 'drizzle-orm';
+import { and, asc, desc, eq, like } from 'drizzle-orm';
 import * as apid from '../../../api.js';
 import VideoFile from '../../db/entities/VideoFile.js';
 import IPromiseRetry from '../IPromiseRetry.js';
@@ -195,6 +195,40 @@ export default class VideoFileDB implements IVideoFileDB {
                     ),
                 );
             return rows.map((r: any) => this.toEntity(r));
+        });
+    }
+
+    /**
+     * 指定された親ディレクトリ内の最古の未保護・非録画中ビデオファイルを取得
+     */
+    public async findOldByParentDirectoryName(parentDirectoryName: string): Promise<VideoFile | null> {
+        const client = this.drizzleOp.getDB();
+
+        return await this.promiseRetry.run(async () => {
+            const { db, schema } = client;
+            const rows = await (db as any)
+                .select({
+                    id: schema.videoFiles.id,
+                    parentDirectoryName: schema.videoFiles.parentDirectoryName,
+                    filePath: schema.videoFiles.filePath,
+                    type: schema.videoFiles.type,
+                    name: schema.videoFiles.name,
+                    size: schema.videoFiles.size,
+                    recordedId: schema.videoFiles.recordedId,
+                })
+                .from(schema.videoFiles)
+                .innerJoin(schema.recorded, eq(schema.videoFiles.recordedId, schema.recorded.id))
+                .where(
+                    and(
+                        eq(schema.videoFiles.parentDirectoryName, parentDirectoryName),
+                        eq(schema.recorded.isProtected, false),
+                        eq(schema.recorded.isRecording, false),
+                    ),
+                )
+                .orderBy(asc(schema.recorded.startAt), asc(schema.recorded.id), asc(schema.videoFiles.id))
+                .limit(1);
+            if (rows.length === 0) return null;
+            return this.toEntity(rows[0]);
         });
     }
 

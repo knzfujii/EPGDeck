@@ -365,7 +365,7 @@ export default class RecordedDB implements IRecordedDB {
             const rows = await (db as any)
                 .select()
                 .from(schema.recorded)
-                .where(eq(schema.recorded.isProtected, false))
+                .where(and(eq(schema.recorded.isProtected, false), eq(schema.recorded.isRecording, false)))
                 .orderBy(asc(schema.recorded.startAt), asc(schema.recorded.id))
                 .limit(1);
 

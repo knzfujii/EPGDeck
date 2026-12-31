@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
-import Recorded from '../../../db/entities/Recorded.js';
+import VideoFile from '../../../db/entities/VideoFile.js';
 import ProcessUtil from '../../../util/ProcessUtil.js';
 import Util from '../../../util/Util.js';
-import IRecordedDB from '../../db/IRecordedDB.js';
+import IVideoFileDB from '../../db/IVideoFileDB.js';
 import IConfigFile, { RecordedDirInfo } from '../../IConfigFile.js';
 import IConfiguration from '../../IConfiguration.js';
 import ILogger from '../../ILogger.js';
@@ -15,7 +15,7 @@ export default class StorageManageModel implements IStorageManageModel {
     private log: ILogger;
     private config: IConfigFile;
     private recordedManage: IRecordedManageModel;
-    private recordedDB: IRecordedDB;
+    private videoFileDB: IVideoFileDB;
 
     private isRunning: boolean = false;
     private timerId: NodeJS.Timeout | null = null;
@@ -24,12 +24,12 @@ export default class StorageManageModel implements IStorageManageModel {
         logger: ILoggerModel,
         configuration: IConfiguration,
         recordedManage: IRecordedManageModel,
-        recordedDB: IRecordedDB,
+        videoFileDB: IVideoFileDB,
     ) {
         this.log = logger.getLogger();
         this.config = configuration.getConfig();
         this.recordedManage = recordedManage;
-        this.recordedDB = recordedDB;
+        this.videoFileDB = videoFileDB;
     }
 
     /**
@@ -116,26 +116,28 @@ export default class StorageManageModel implements IStorageManageModel {
                     while (free <= l.limitThreshold) {
                         this.log.system.info(`name: ${l.name}, free: ${free}, threshold: ${l.limitThreshold}`);
 
-                        // 削除
-                        let recorded: Recorded | null;
+                        // 削除対象となる保存先内の最古ファイルを取得
+                        let videoFile: VideoFile | null;
                         try {
-                            recorded = await this.recordedDB.findOld();
+                            videoFile = await this.videoFileDB.findOldByParentDirectoryName(l.name);
                         } catch (err: any) {
-                            this.log.system.error('failed to find old recorded');
+                            this.log.system.error(`failed to find old video file in storage: ${l.name}`);
                             this.log.system.error(err);
                             break;
                         }
 
-                        // 削除すべき録画が見つからなかった
-                        if (recorded === null) {
-                            this.log.system.error('find old recorded error');
+                        // 削除すべき録画ファイルが見つからなかった
+                        if (videoFile === null) {
+                            this.log.system.warn(`no removable video file found in storage: ${l.name}`);
                             break;
                         }
 
-                        // 録画を削除
+                        // 録画ファイルを削除（その番組の最後のファイルなら番組レコードも自動削除）
                         try {
-                            this.log.system.info(`storage limit remove recorded: ${recorded.id}`);
-                            await this.recordedManage.delete(recorded.id);
+                            this.log.system.info(
+                                `storage limit remove video file: ${videoFile.id} (recordedId: ${videoFile.recordedId}, dir: ${l.name})`,
+                            );
+                            await this.recordedManage.deleteVideoFile(videoFile.id);
                         } catch (err: any) {
                             this.log.system.error(err);
                             break;

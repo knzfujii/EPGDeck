@@ -339,6 +339,80 @@ test.describe('Search and Rules Management Pages', () => {
         expect(consoleErrors).toEqual([]);
     });
 
+    test('should not reset rule search filter on input clear until Enter or clear button is triggered', async ({
+        page,
+    }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        const mockRules = [
+            { id: 1, searchOption: { keyword: '機動戦士ガンダム' }, reserveOption: { enable: true } },
+            { id: 2, searchOption: { keyword: '日曜朝アニメ' }, reserveOption: { enable: true } },
+        ];
+
+        await page.route('**/api/rules?*', async route => {
+            const url = new URL(route.request().url());
+            const kw = url.searchParams.get('keyword');
+            const filtered = kw ? mockRules.filter(r => r.searchOption.keyword.includes(kw)) : mockRules;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({ rules: filtered, total: filtered.length }),
+            });
+        });
+
+        await page.goto('/rule');
+        await page.waitForLoadState('networkidle');
+
+        const table = page.locator('table');
+        const searchInput = page.getByPlaceholder('ルールを検索...');
+
+        // 1. 「ガンダム」で絞り込み
+        await searchInput.fill('ガンダム');
+        await searchInput.press('Enter');
+        await expect(page).toHaveURL(/keyword=%E3%82%AC%E3%83%B3%E3%83%80%E3%83%A0/);
+        await expect(table.getByText('機動戦士ガンダム')).toBeVisible();
+        await expect(table.getByText('日曜朝アニメ')).not.toBeVisible();
+
+        // 2. 入力欄を空にしただけでは URL クエリや絞り込み状態が解除されないこと
+        await searchInput.clear();
+        await page.waitForTimeout(150);
+        await expect(page).toHaveURL(/keyword=%E3%82%AC%E3%83%B3%E3%83%80%E3%83%A0/);
+        await expect(page.locator('text=絞り込み結果: 1 件')).toBeVisible();
+        await expect(table.getByText('機動戦士ガンダム')).toBeVisible();
+        await expect(table.getByText('日曜朝アニメ')).not.toBeVisible();
+
+        // 3. そのまま「アニメ」を入力して Enter で絞り込み切替
+        await searchInput.fill('アニメ');
+        await searchInput.press('Enter');
+        await expect(page).toHaveURL(/keyword=%E3%82%A2%E3%83%8B%E3%83%A1/);
+        await expect(table.getByText('日曜朝アニメ')).toBeVisible();
+        await expect(table.getByText('機動戦士ガンダム')).not.toBeVisible();
+
+        // 4. 空にして Enter を押すと絞り込みが解除され全件表示に戻ること
+        await searchInput.clear();
+        await searchInput.press('Enter');
+        await page.waitForURL(url => !url.searchParams.has('keyword'));
+        await expect(page.locator('text=表示中: 2 件')).toBeVisible();
+        await expect(table.getByText('機動戦士ガンダム')).toBeVisible();
+        await expect(table.getByText('日曜朝アニメ')).toBeVisible();
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
+
     test('should filter rules by status (enabled, disabled, all) with count badges and URL query sync', async ({
         page,
     }) => {

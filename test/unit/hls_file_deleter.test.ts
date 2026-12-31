@@ -36,21 +36,29 @@ describe('HLSFileDeleterModel Tests', () => {
         await expect(model.deleteAllFiles()).rejects.toThrow('HLSFileDeleterOptionIsNull');
     });
 
-    it('deletes target stream files and keeps other stream files and .gitkeep', async () => {
+    it('deletes only exact target stream files and keeps prefixed stream IDs and .gitkeep', async () => {
         // テスト用ファイルの作成
         const gitkeep = path.join(testTempDir, '.gitkeep');
         const stream1M3u8 = path.join(testTempDir, 'stream1.m3u8');
-        const stream1Ts0 = path.join(testTempDir, 'stream10.ts');
-        const stream1Ts1 = path.join(testTempDir, 'stream11.ts');
+        const stream1ChildM3u8 = path.join(testTempDir, 'stream1-child.m3u8');
+        const stream1Ts0 = path.join(testTempDir, 'stream1-000000000.ts');
+        const stream1Ts1 = path.join(testTempDir, 'stream1-000000001.ts');
+        const stream1UnderscoreTs = path.join(testTempDir, 'stream1_0.ts');
+        const stream10M3u8 = path.join(testTempDir, 'stream10.m3u8');
+        const stream10Ts0 = path.join(testTempDir, 'stream10-000000000.ts');
+        const stream11Ts = path.join(testTempDir, 'stream11.ts');
         const stream2M3u8 = path.join(testTempDir, 'stream2.m3u8');
-        const stream2Ts0 = path.join(testTempDir, 'stream20.ts');
 
         await FileUtil.writeFile(gitkeep, '');
         await FileUtil.writeFile(stream1M3u8, '#EXTM3U');
+        await FileUtil.writeFile(stream1ChildM3u8, '#EXTM3U');
         await FileUtil.writeFile(stream1Ts0, 'dummy ts');
         await FileUtil.writeFile(stream1Ts1, 'dummy ts');
+        await FileUtil.writeFile(stream1UnderscoreTs, 'dummy ts');
+        await FileUtil.writeFile(stream10M3u8, '#EXTM3U');
+        await FileUtil.writeFile(stream10Ts0, 'dummy ts');
+        await FileUtil.writeFile(stream11Ts, 'dummy ts');
         await FileUtil.writeFile(stream2M3u8, '#EXTM3U');
-        await FileUtil.writeFile(stream2Ts0, 'dummy ts');
 
         model.setOption({
             streamId: 1,
@@ -61,18 +69,24 @@ describe('HLSFileDeleterModel Tests', () => {
 
         // stream1 のファイルのみ削除されること
         expect(fs.existsSync(stream1M3u8)).toBe(false);
+        expect(fs.existsSync(stream1ChildM3u8)).toBe(false);
         expect(fs.existsSync(stream1Ts0)).toBe(false);
         expect(fs.existsSync(stream1Ts1)).toBe(false);
+        expect(fs.existsSync(stream1UnderscoreTs)).toBe(false);
 
-        // .gitkeep および stream2 のファイルは維持されること
+        // .gitkeep および stream10 / stream11 / stream2 のファイルは維持されること
         expect(fs.existsSync(gitkeep)).toBe(true);
+        expect(fs.existsSync(stream10M3u8)).toBe(true);
+        expect(fs.existsSync(stream10Ts0)).toBe(true);
+        expect(fs.existsSync(stream11Ts)).toBe(true);
         expect(fs.existsSync(stream2M3u8)).toBe(true);
-        expect(fs.existsSync(stream2Ts0)).toBe(true);
 
         expect(mockStreamLog.info).toHaveBeenCalledWith('delete all hls files: 1');
         expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream1.m3u8');
-        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream10.ts');
-        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream11.ts');
+        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream1-child.m3u8');
+        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream1-000000000.ts');
+        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream1-000000001.ts');
+        expect(mockStreamLog.debug).toHaveBeenCalledWith('deleted stream1_0.ts');
     });
 
     it('safely completes when directory has no matching files', async () => {
@@ -97,7 +111,7 @@ describe('HLSFileDeleterModel Tests', () => {
         });
 
         // readDir detects file, but file is removed before unlink (simulating ffmpeg/external removal)
-        vi.spyOn(FileUtil, 'readDir').mockResolvedValueOnce(['stream10.ts']);
+        vi.spyOn(FileUtil, 'readDir').mockResolvedValueOnce(['stream1-000000000.ts']);
 
         await expect(model.deleteAllFiles()).resolves.not.toThrow();
         expect(mockStreamLog.warn).not.toHaveBeenCalled();

@@ -15,21 +15,23 @@ vi.mock('node:child_process', async importOriginal => {
 
 describe('StorageManageModel Tests', () => {
     let dummyLogger: any;
+    let mockSystemLog: any;
     let dummyConfig: any;
     let dummyRecordedManage: any;
-    let dummyRecordedDB: any;
+    let dummyVideoFileDB: any;
 
     beforeEach(() => {
+        mockSystemLog = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
         dummyLogger = {
             getLogger: () => ({
-                system: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+                system: mockSystemLog,
             }),
         };
         dummyRecordedManage = {
-            delete: vi.fn().mockResolvedValue(undefined),
+            deleteVideoFile: vi.fn().mockResolvedValue(undefined),
         };
-        dummyRecordedDB = {
-            findOld: vi.fn(),
+        dummyVideoFileDB = {
+            findOldByParentDirectoryName: vi.fn(),
         };
     });
 
@@ -63,16 +65,16 @@ describe('StorageManageModel Tests', () => {
             bsize: 4096,
         } as any);
 
-        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
 
         // private check 呼び出し
         await (model as any).check(dummyConfig.getConfig().recording.directories);
 
-        expect(dummyRecordedDB.findOld).not.toHaveBeenCalled();
-        expect(dummyRecordedManage.delete).not.toHaveBeenCalled();
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).not.toHaveBeenCalled();
+        expect(dummyRecordedManage.deleteVideoFile).not.toHaveBeenCalled();
     });
 
-    it('should delete recorded files until free storage exceeds limitThreshold (in MB)', async () => {
+    it('should delete video files within target directory until free storage exceeds limitThreshold (in MB)', async () => {
         // 100GB = 102400 MB threshold
         dummyConfig = {
             getConfig: () => ({
@@ -109,18 +111,126 @@ describe('StorageManageModel Tests', () => {
                 bsize: 4096,
             } as any);
 
-        dummyRecordedDB.findOld
-            .mockResolvedValueOnce({ id: 101, name: 'old_recording_1' })
-            .mockResolvedValueOnce({ id: 102, name: 'old_recording_2' });
+        dummyVideoFileDB.findOldByParentDirectoryName
+            .mockResolvedValueOnce({ id: 201, recordedId: 101, parentDirectoryName: 'recorded' })
+            .mockResolvedValueOnce({ id: 202, recordedId: 102, parentDirectoryName: 'recorded' });
 
-        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
 
         await (model as any).check(dummyConfig.getConfig().recording.directories);
 
-        expect(dummyRecordedDB.findOld).toHaveBeenCalledTimes(2);
-        expect(dummyRecordedManage.delete).toHaveBeenCalledTimes(2);
-        expect(dummyRecordedManage.delete).toHaveBeenNthCalledWith(1, 101);
-        expect(dummyRecordedManage.delete).toHaveBeenNthCalledWith(2, 102);
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenCalledTimes(2);
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenNthCalledWith(1, 'recorded');
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenNthCalledWith(2, 'recorded');
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenCalledTimes(2);
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenNthCalledWith(1, 201);
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenNthCalledWith(2, 202);
+    });
+
+    it('should scope deletions independently per directory when multiple directories are configured', async () => {
+        dummyConfig = {
+            getConfig: () => ({
+                recording: {
+                    storageCheckIntervalSeconds: 60,
+                    directories: [
+                        {
+                            name: 'recorded',
+                            path: '/dummy/recorded',
+                            limitThreshold: 102400,
+                            action: 'remove',
+                        },
+                        {
+                            name: 'encoded',
+                            path: '/dummy/encoded',
+                            limitThreshold: 51200,
+                            action: 'remove',
+                        },
+                    ],
+                },
+            }),
+        };
+
+        // 1) recorded のみ閾値以下、encoded は閾値超え
+        const statfsSpy = vi.spyOn(fs.promises, 'statfs').mockImplementation(async (dirPath: any) => {
+            if (dirPath === '/dummy/recorded') {
+                const calls = statfsSpy.mock.calls.filter(c => c[0] === '/dummy/recorded').length;
+                const gb = calls === 1 ? 80 : 120;
+                return { bavail: (gb * 1024 * 1024 * 1024) / 4096, bsize: 4096 } as any;
+            }
+            return { bavail: (100 * 1024 * 1024 * 1024) / 4096, bsize: 4096 } as any;
+        });
+
+        dummyVideoFileDB.findOldByParentDirectoryName.mockResolvedValueOnce({
+            id: 301,
+            recordedId: 11,
+            parentDirectoryName: 'recorded',
+        });
+
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
+        await (model as any).check(dummyConfig.getConfig().recording.directories);
+
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenCalledTimes(1);
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenCalledWith('recorded');
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenCalledTimes(1);
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenCalledWith(301);
+
+        // 2) 両方のディレクトリが閾値以下の場合、それぞれの保存先内で個別削除
+        statfsSpy.mockClear();
+        dummyVideoFileDB.findOldByParentDirectoryName.mockClear();
+        dummyRecordedManage.deleteVideoFile.mockClear();
+
+        statfsSpy.mockImplementation(async (dirPath: any) => {
+            if (dirPath === '/dummy/recorded') {
+                const calls = statfsSpy.mock.calls.filter(c => c[0] === '/dummy/recorded').length;
+                const gb = calls === 1 ? 80 : 120;
+                return { bavail: (gb * 1024 * 1024 * 1024) / 4096, bsize: 4096 } as any;
+            }
+            const calls = statfsSpy.mock.calls.filter(c => c[0] === '/dummy/encoded').length;
+            const gb = calls === 1 ? 30 : 80;
+            return { bavail: (gb * 1024 * 1024 * 1024) / 4096, bsize: 4096 } as any;
+        });
+
+        dummyVideoFileDB.findOldByParentDirectoryName
+            .mockResolvedValueOnce({ id: 401, recordedId: 21, parentDirectoryName: 'recorded' })
+            .mockResolvedValueOnce({ id: 501, recordedId: 22, parentDirectoryName: 'encoded' });
+
+        await (model as any).check(dummyConfig.getConfig().recording.directories);
+
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenNthCalledWith(1, 'recorded');
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenNthCalledWith(2, 'encoded');
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenNthCalledWith(1, 401);
+        expect(dummyRecordedManage.deleteVideoFile).toHaveBeenNthCalledWith(2, 501);
+    });
+
+    it('should warn and stop loop when no removable video file is found in directory', async () => {
+        dummyConfig = {
+            getConfig: () => ({
+                recording: {
+                    storageCheckIntervalSeconds: 60,
+                    directories: [
+                        {
+                            name: 'recorded',
+                            path: '/dummy/recorded',
+                            limitThreshold: 102400,
+                            action: 'remove',
+                        },
+                    ],
+                },
+            }),
+        };
+
+        vi.spyOn(fs.promises, 'statfs').mockResolvedValue({
+            bavail: (50 * 1024 * 1024 * 1024) / 4096,
+            bsize: 4096,
+        } as any);
+        dummyVideoFileDB.findOldByParentDirectoryName.mockResolvedValueOnce(null);
+
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
+        await (model as any).check(dummyConfig.getConfig().recording.directories);
+
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).toHaveBeenCalledTimes(1);
+        expect(dummyRecordedManage.deleteVideoFile).not.toHaveBeenCalled();
+        expect(mockSystemLog.warn).toHaveBeenCalledWith('no removable video file found in storage: recorded');
     });
 
     it('should not delete files if action is not remove even when free storage is below limitThreshold', async () => {
@@ -146,12 +256,12 @@ describe('StorageManageModel Tests', () => {
             bsize: 4096,
         } as any);
 
-        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
 
         await (model as any).check(dummyConfig.getConfig().recording.directories);
 
-        expect(dummyRecordedDB.findOld).not.toHaveBeenCalled();
-        expect(dummyRecordedManage.delete).not.toHaveBeenCalled();
+        expect(dummyVideoFileDB.findOldByParentDirectoryName).not.toHaveBeenCalled();
+        expect(dummyRecordedManage.deleteVideoFile).not.toHaveBeenCalled();
     });
 
     it('should correctly calculate free size in MB via getFreeSizeMB', async () => {
@@ -171,7 +281,7 @@ describe('StorageManageModel Tests', () => {
             bsize: 4096,
         } as any);
 
-        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
         const freeMB = await (model as any).getFreeSizeMB('/dummy/path');
 
         expect(freeMB).toBe(102400); // exactly 100GB in MB
@@ -210,7 +320,7 @@ describe('StorageManageModel Tests', () => {
         const mockChild = new EventEmitter();
         mockSpawn.mockReturnValueOnce(mockChild);
 
-        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyVideoFileDB);
         await (model as any).check(dummyConfig.getConfig().recording.directories);
 
         expect(() => mockChild.emit('error', new Error('EACCES'))).not.toThrow();

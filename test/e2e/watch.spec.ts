@@ -587,4 +587,61 @@ test.describe('Watch / Playback Page (/recorded/watch, /onair/watch)', () => {
 
         expect(pageErrors).toEqual([]);
     });
+
+    test('should release delayed HLS live stream immediately if user leaves before startup resolves', async ({
+        page,
+    }) => {
+        const pageErrors: string[] = [];
+        page.on('pageerror', err => pageErrors.push(err.message));
+
+        let markHlsStartRequested!: () => void;
+        const hlsStartRequested = new Promise<void>(resolve => {
+            markHlsStartRequested = resolve;
+        });
+
+        let releaseHlsStart!: () => void;
+        const hlsStartGate = new Promise<void>(resolve => {
+            releaseHlsStart = resolve;
+        });
+
+        const deletedStreamIds: number[] = [];
+
+        await page.route('**/api/streams/live/1/hls*', async route => {
+            markHlsStartRequested();
+            await hlsStartGate;
+            await route
+                .fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ streamId: 777 }),
+                })
+                .catch(() => {});
+        });
+
+        await page.route('**/api/streams/777', async route => {
+            if (route.request().method() === 'DELETE') {
+                deletedStreamIds.push(777);
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ code: 200 }),
+                });
+                return;
+            }
+            await route.continue();
+        });
+
+        await page.goto('/onair/watch?channelId=1&type=hls');
+        await hlsStartRequested;
+
+        // HLS 開始 API 応答前に SPA ナビゲーションで離脱（onDestroy 発火）
+        await page.getByRole('button', { name: '録画一覧' }).first().click();
+        await page.waitForURL(/\/recorded/);
+
+        // 遅れて streamId が返ってきた際に即座に DELETE /api/streams/777 が呼ばれること
+        releaseHlsStart();
+        await expect.poll(() => deletedStreamIds).toContain(777);
+
+        expect(pageErrors).toEqual([]);
+    });
 });

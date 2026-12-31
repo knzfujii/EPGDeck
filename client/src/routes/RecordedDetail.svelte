@@ -150,6 +150,11 @@
     let parsedDropMarkers = $derived(dropLogContent && recorded ? parseDropLog(dropLogContent, recorded.startAt) : []);
 
     let unsubscribeSocket: (() => void) | null = null;
+    let streamSessionSeq = 0;
+    let isDestroyed = false;
+    let detailFetchSeq = 0;
+    let detailAbortController: AbortController | null = null;
+    let sameRuleFetchSeq = 0;
 
     const query = $derived(router.current.query);
     const recordedId = $derived(query.recordedId ? parseInt(query.recordedId, 10) : null);
@@ -172,6 +177,7 @@
     }
 
     async function fetchSameRuleRecords(ruleId: number, isSilent = false) {
+        const ruleSeq = ++sameRuleFetchSeq;
         if (!isSilent) isLoadingSameRule = true;
         try {
             const fetchPromises: [Promise<any>, Promise<any>?] = [
@@ -195,38 +201,55 @@
             }
 
             const [recordsRes, ruleRes] = await Promise.allSettled(fetchPromises);
+            if (isDestroyed || ruleSeq !== sameRuleFetchSeq) return;
 
             if (recordsRes.status === 'fulfilled' && recordsRes.value.ok) {
                 const data = await recordsRes.value.json();
+                if (isDestroyed || ruleSeq !== sameRuleFetchSeq) return;
                 sameRuleRecords = data.records || [];
                 sameRuleTotal = data.total || 0;
             }
 
             if (ruleRes && ruleRes.status === 'fulfilled' && ruleRes.value.ok) {
                 const ruleData = await ruleRes.value.json();
+                if (isDestroyed || ruleSeq !== sameRuleFetchSeq) return;
                 ruleKeyword = ruleData.searchOption?.keyword || '';
             } else if (!readOnlyStore.canEditRules) {
                 ruleKeyword = '';
             }
             currentFetchedRuleId = ruleId;
         } catch (e) {
+            if (isDestroyed || ruleSeq !== sameRuleFetchSeq) return;
             console.error('Failed to fetch same rule records', e);
         } finally {
-            if (!isSilent) isLoadingSameRule = false;
+            if (ruleSeq === sameRuleFetchSeq) {
+                isLoadingSameRule = false;
+            }
         }
     }
 
     async function fetchRecordedDetail(isSilent = false) {
-        if (!recordedId) return;
+        const targetId = recordedId;
+        if (!targetId) return;
+
+        const seq = ++detailFetchSeq;
+        detailAbortController?.abort();
+        const controller = new AbortController();
+        detailAbortController = controller;
+
         if (!isSilent) isLoading = true;
         try {
             const [, res] = await Promise.all([
                 channelStore.fetch(),
-                api.recorded[':recordedId'].$get({
-                    param: { recordedId: String(recordedId) },
-                    query: { isHalfWidth: 'true' },
-                }),
+                api.recorded[':recordedId'].$get(
+                    {
+                        param: { recordedId: String(targetId) },
+                        query: { isHalfWidth: 'true' },
+                    },
+                    { init: { signal: controller.signal } },
+                ),
             ]);
+            if (isDestroyed || seq !== detailFetchSeq || controller.signal.aborted) return;
 
             if (!res.ok) {
                 if (res.status === 404) {
@@ -237,7 +260,9 @@
                 throw new Error(`Failed to fetch recorded detail: ${res.status}`);
             }
 
-            recorded = (await res.json()) as apid.RecordedItem;
+            const detailData = (await res.json()) as apid.RecordedItem;
+            if (isDestroyed || seq !== detailFetchSeq || controller.signal.aborted) return;
+            recorded = detailData;
 
             if (!isSilent) {
                 checkInitialPlay(recorded);
@@ -245,8 +270,9 @@
 
             if (recorded?.ruleId) {
                 const isSameRule = recorded.ruleId === currentFetchedRuleId;
-                fetchSameRuleRecords(recorded.ruleId, isSameRule);
+                void fetchSameRuleRecords(recorded.ruleId, isSameRule);
             } else {
+                sameRuleFetchSeq++;
                 sameRuleRecords = [];
                 sameRuleTotal = 0;
                 ruleKeyword = '';
@@ -256,7 +282,7 @@
             configStore
                 .fetch()
                 .then(configData => {
-                    if (!configData) return;
+                    if (!configData || isDestroyed || seq !== detailFetchSeq) return;
                     encodeModes = configStore.encodeModes;
                     recordedDirs = configStore.recordedDirs;
 
@@ -275,10 +301,16 @@
                 })
                 .catch(() => {});
         } catch (e: unknown) {
+            if (isDestroyed || controller.signal.aborted || seq !== detailFetchSeq) return;
             console.error('Failed to fetch recorded detail', e);
             snackbar.open({ text: '録画詳細の取得に失敗しました', color: 'error' });
         } finally {
-            if (!isSilent) isLoading = false;
+            if (detailAbortController === controller) {
+                detailAbortController = null;
+            }
+            if (seq === detailFetchSeq) {
+                isLoading = false;
+            }
         }
     }
 
@@ -327,8 +359,11 @@
         }
     });
 
-    async function waitForStreamReady(id: number): Promise<boolean> {
+    async function waitForStreamReady(id: number, sessionSeq: number): Promise<boolean> {
         for (let i = 1; i <= 100; i++) {
+            if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                return false;
+            }
             const sec = (i * 0.3).toFixed(1);
             statusText = `HLS 配信を準備中... (${sec}秒)`;
             if (statusMessage) {
@@ -336,6 +371,9 @@
             }
             try {
                 const infoRes = await api.streams.$get({ query: { isHalfWidth: true } });
+                if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                    return false;
+                }
                 if (infoRes.ok) {
                     const infoData = await infoRes.json();
                     const items = infoData?.items || [];
@@ -345,25 +383,42 @@
                 if (i >= 5) {
                     try {
                         const m3u8Res = await fetch(`/streamfiles/stream${id}.m3u8`);
+                        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                            return false;
+                        }
                         if (m3u8Res.ok && (await m3u8Res.text()).includes('#EXTM3U')) return true;
                     } catch {}
                 }
             } catch {}
             await new Promise(resolve => setTimeout(resolve, 300));
+            if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                return false;
+            }
         }
         return false;
     }
 
-    async function startHlsStream(startFn: () => Promise<number>, preparingMessage: string): Promise<boolean> {
+    async function startHlsStream(
+        startFn: () => Promise<number>,
+        preparingMessage: string,
+        sessionSeq: number,
+    ): Promise<boolean> {
         streamType = 'hls';
         isPreparingStream = true;
         statusText = preparingMessage;
 
         const sId = await startFn();
+        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+            void api.streams[':streamId'].$delete({ param: { streamId: String(sId) } }).catch(() => {});
+            return false;
+        }
         streamId = sId;
         startKeepAlive(sId);
 
-        const isReady = await waitForStreamReady(sId);
+        const isReady = await waitForStreamReady(sId, sessionSeq);
+        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+            return false;
+        }
         if (isReady) {
             videoSrc = `/streamfiles/stream${sId}.m3u8?t=${Date.now()}`;
             isHls = true;
@@ -388,6 +443,7 @@
 
     async function startRecordedStream(file: apid.VideoFile, mode: number, reqType: 'hls' | 'mp4' | 'webm' = 'hls') {
         void stopStream();
+        const sessionSeq = ++streamSessionSeq;
         currentVideoFile = file;
         vttSrc = undefined;
         currentStreamMode = mode;
@@ -402,22 +458,29 @@
                 videoSrc = withAuthToken(`/api/streams/recorded/${file.id}/${reqType}?mode=${mode}`);
                 isHls = false;
             } else {
-                await startHlsStream(async () => {
-                    const res = await api.streams.recorded[':videoFileId'].hls.$get({
-                        param: { videoFileId: String(file.id) },
-                        query: { mode, ss: 0 },
-                    });
-                    if (!res.ok) throw new Error(`Failed to start recorded HLS: ${res.status}`);
-                    const data = await res.json();
-                    return Number(data.streamId);
-                }, 'トランスコード配信を生成中...');
+                await startHlsStream(
+                    async () => {
+                        const res = await api.streams.recorded[':videoFileId'].hls.$get({
+                            param: { videoFileId: String(file.id) },
+                            query: { mode, ss: 0 },
+                        });
+                        if (!res.ok) throw new Error(`Failed to start recorded HLS: ${res.status}`);
+                        const data = await res.json();
+                        return Number(data.streamId);
+                    },
+                    'トランスコード配信を生成中...',
+                    sessionSeq,
+                );
             }
         } catch (e) {
+            if (isDestroyed || sessionSeq !== streamSessionSeq) return;
             console.error('Failed to start recorded stream', e);
             snackbar.open({ text: '録画ストリームの開始に失敗しました', color: 'error' });
             isPlaying = false;
         } finally {
-            isPreparingStream = false;
+            if (sessionSeq === streamSessionSeq) {
+                isPreparingStream = false;
+            }
         }
     }
 
@@ -436,6 +499,7 @@
     }
 
     async function stopStream(options?: { preserveVideoSrc?: boolean }) {
+        streamSessionSeq++;
         if (keepAliveInterval) {
             clearInterval(keepAliveInterval);
             keepAliveInterval = null;
@@ -482,6 +546,7 @@
                     statusMessage = `${formatPlayerTime(currentTarget)} から HLS 配信を再生成中...`;
                     // シーク再開時は VideoPlayer をアンマウントさせずフルスクリーンと画面状態を維持するため videoSrc を保持
                     await stopStream({ preserveVideoSrc: true });
+                    const sessionSeq = ++streamSessionSeq;
                     playbackOffset = currentTarget;
 
                     await startHlsStream(
@@ -495,6 +560,7 @@
                             return Number(data.streamId);
                         },
                         `${formatPlayerTime(currentTarget)} から HLS 配信を再生成中...`,
+                        sessionSeq,
                     );
                 } else if (streamType === 'webm' || streamType === 'mp4') {
                     statusMessage = `${formatPlayerTime(currentTarget)} からストリームを再開中...`;
@@ -564,6 +630,11 @@
     });
 
     onDestroy(() => {
+        isDestroyed = true;
+        detailFetchSeq++;
+        sameRuleFetchSeq++;
+        detailAbortController?.abort();
+        detailAbortController = null;
         unsubscribeSocket?.();
         void stopStream();
     });

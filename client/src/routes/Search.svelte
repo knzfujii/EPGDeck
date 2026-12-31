@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, untrack } from 'svelte';
+    import { onMount, onDestroy, untrack } from 'svelte';
     import { router } from '../lib/router.svelte';
     import { channelStore } from '../lib/stores/channels.svelte';
     import { snackbar } from '../lib/stores/snackbar.svelte';
@@ -27,6 +27,7 @@
     let reservedProgramIds = $state<Set<number>>(new Set());
 
     $effect(() => {
+        if (router.current.pathname !== '/search') return;
         if (!readOnlyStore.canViewSearch) {
             router.replace('/recorded');
         }
@@ -38,8 +39,11 @@
     let selectedGenre = $state<number | null>(null);
 
     let isInitialized = false;
+    let searchRequestSeq = 0;
+    let activeSearchController: AbortController | null = null;
 
     $effect(() => {
+        if (router.current.pathname !== '/search') return;
         const q = router.current.query;
         const qKeyword = q.keyword || '';
         const qGenre = q.genre ? parseInt(q.genre, 10) : null;
@@ -105,7 +109,20 @@
     }
 
     async function executeSearch(options: { replace?: boolean } = { replace: false }) {
-        if (!keyword.trim() && selectedGenre === null) {
+        const trimmedKeyword = keyword.trim();
+        const targetGenre = selectedGenre;
+        const targetIsName = isName;
+        const targetIsDescription = isDescription;
+
+        if (keyword !== trimmedKeyword) {
+            keyword = trimmedKeyword;
+        }
+
+        if (!trimmedKeyword && targetGenre === null) {
+            searchRequestSeq++;
+            activeSearchController?.abort();
+            activeSearchController = null;
+            isLoading = false;
             router.setQuery(
                 {
                     keyword: null,
@@ -120,12 +137,17 @@
             return;
         }
 
+        const requestSeq = ++searchRequestSeq;
+        activeSearchController?.abort();
+        const controller = new AbortController();
+        activeSearchController = controller;
+
         router.setQuery(
             {
-                keyword: keyword.trim() || null,
-                genre: selectedGenre,
-                name: !isName ? '0' : null,
-                description: !isDescription ? '0' : null,
+                keyword: trimmedKeyword || null,
+                genre: targetGenre,
+                name: !targetIsName ? '0' : null,
+                description: !targetIsDescription ? '0' : null,
             },
             options,
         );
@@ -134,29 +156,44 @@
         hasSearched = true;
         try {
             await Promise.all([channelStore.fetch(), fetchExistingReserves()]);
+            if (requestSeq !== searchRequestSeq || controller.signal.aborted) return;
+
             const searchOpt: apid.RuleSearchOption = {
-                genres: selectedGenre !== null ? [{ genre: selectedGenre }] : [],
+                genres: targetGenre !== null ? [{ genre: targetGenre }] : [],
             };
-            if (keyword.trim()) {
-                searchOpt.keyword = keyword.trim();
-                searchOpt.name = isName;
-                searchOpt.description = isDescription;
+            if (trimmedKeyword) {
+                searchOpt.keyword = trimmedKeyword;
+                searchOpt.name = targetIsName;
+                searchOpt.description = targetIsDescription;
             }
-            const res = await api.schedules.search.$post({
-                json: {
-                    option: searchOpt,
-                    isHalfWidth: true,
-                    limit: 100,
+            const res = await api.schedules.search.$post(
+                {
+                    json: {
+                        option: searchOpt,
+                        isHalfWidth: true,
+                        limit: 100,
+                    },
                 },
-            });
+                { init: { signal: controller.signal } },
+            );
+            if (requestSeq !== searchRequestSeq || controller.signal.aborted) return;
+
             if (res.ok) {
-                searchResults = (await res.json()) || [];
+                const data = (await res.json()) || [];
+                if (requestSeq !== searchRequestSeq || controller.signal.aborted) return;
+                searchResults = data;
             }
         } catch (e) {
+            if (controller.signal.aborted || requestSeq !== searchRequestSeq) return;
             console.error('Search error', e);
             snackbar.open({ text: '検索に失敗しました', color: 'error' });
         } finally {
-            isLoading = false;
+            if (activeSearchController === controller) {
+                activeSearchController = null;
+            }
+            if (requestSeq === searchRequestSeq) {
+                isLoading = false;
+            }
         }
     }
 
@@ -192,6 +229,12 @@
             return;
         }
         fetchExistingReserves();
+    });
+
+    onDestroy(() => {
+        searchRequestSeq++;
+        activeSearchController?.abort();
+        activeSearchController = null;
     });
 
     function openCreateRuleModal() {
@@ -234,6 +277,10 @@
     function clearSearch() {
         keyword = '';
         if (selectedGenre === null) {
+            searchRequestSeq++;
+            activeSearchController?.abort();
+            activeSearchController = null;
+            isLoading = false;
             router.setQuery({
                 keyword: null,
                 genre: null,
@@ -319,7 +366,7 @@
         <!-- 検索結果一覧 -->
         {#if isLoading}
             <LoadingState message="番組を検索中..." />
-        {:else if searchResults.length > 0}
+        {:else if hasSearched && searchResults.length > 0}
             <div
                 class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >

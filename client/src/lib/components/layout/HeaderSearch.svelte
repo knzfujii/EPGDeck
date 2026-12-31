@@ -84,6 +84,9 @@
     }
 
     function handleKeyDown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) {
+            return;
+        }
         if (!isPopoverOpen) {
             if (e.key === 'Enter' && query.trim()) {
                 e.preventDefault();

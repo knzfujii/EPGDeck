@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, untrack, tick } from 'svelte';
+    import { onMount, onDestroy, untrack, tick } from 'svelte';
     import { router } from '../lib/router.svelte';
     import { snackbar } from '../lib/stores/snackbar.svelte';
     import { confirmDialog } from '../lib/stores/confirm.svelte';
@@ -106,7 +106,15 @@
         scrollToTop();
     }
 
+    let rulesFetchSeq = 0;
+    let activeRulesController: AbortController | null = null;
+
     async function fetchRules(kw: string = activeKeyword) {
+        const requestSeq = ++rulesFetchSeq;
+        activeRulesController?.abort();
+        const controller = new AbortController();
+        activeRulesController = controller;
+
         isLoading = true;
         try {
             const query: Parameters<typeof api.rules.$get>[0]['query'] = {
@@ -120,7 +128,9 @@
             }
 
             const [rulesRes, reservesRes] = await Promise.all([
-                api.rules.$get({ query }).then(async r => (r.ok ? await r.json() : { rules: [], total: 0 })),
+                api.rules
+                    .$get({ query }, { init: { signal: controller.signal } })
+                    .then(async r => (r.ok ? await r.json() : { rules: [], total: 0 })),
                 Object.keys(ruleReservesMap).length === 0
                     ? api.reserves
                           .$get({ query: { limit: 1000, isHalfWidth: true } })
@@ -129,6 +139,7 @@
                     : Promise.resolve(null),
                 channelStore.fetch(),
             ]);
+            if (requestSeq !== rulesFetchSeq || controller.signal.aborted) return;
 
             rules = (rulesRes.rules as apid.Rule[]) || [];
             total = rulesRes.total || 0;
@@ -139,7 +150,7 @@
                 api.rules
                     .$get({ query: { limit: 1, isHalfWidth: true } })
                     .then(async res => {
-                        if (res.ok) {
+                        if (res.ok && requestSeq === rulesFetchSeq) {
                             const data = await res.json();
                             totalAllRules = data.total || 0;
                         }
@@ -158,11 +169,19 @@
                 ruleReservesMap = counts;
             }
         } catch (e) {
+            if (controller.signal.aborted || requestSeq !== rulesFetchSeq) return;
             console.error('Fetch rules error', e);
             snackbar.open({ text: 'ルール一覧の取得に失敗しました', color: 'error' });
         } finally {
-            isLoading = false;
+            if (activeRulesController === controller) {
+                activeRulesController = null;
+            }
+            if (requestSeq === rulesFetchSeq) {
+                isLoading = false;
+            }
         }
+
+        if (requestSeq !== rulesFetchSeq) return;
 
         // 直前に編集・保存したルールIDが存在する場合はその位置へ自動スクロール
         const targetId = consumeLastRuleTargetId();
@@ -184,6 +203,12 @@
 
     onMount(async () => {
         await channelStore.fetch();
+    });
+
+    onDestroy(() => {
+        rulesFetchSeq++;
+        activeRulesController?.abort();
+        activeRulesController = null;
     });
 
     let isInitialized = false;

@@ -16,6 +16,8 @@
     let isLive = $state(false);
     let streamId = $state<number | null>(null);
     let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
+    let streamSessionSeq = 0;
+    let isDestroyed = false;
     let isPreparingStream = $state(false);
     let statusText = $state('ストリームを準備中...');
     let statusMessage = $state('');
@@ -28,8 +30,11 @@
     let extended = $state('');
     let isLoadingInfo = $state(true);
 
-    async function waitForStreamReady(id: number): Promise<boolean> {
+    async function waitForStreamReady(id: number, sessionSeq: number): Promise<boolean> {
         for (let i = 1; i <= 100; i++) {
+            if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                return false;
+            }
             const sec = (i * 0.3).toFixed(1);
             statusText = `HLS 配信を準備中... (${sec}秒)`;
             if (statusMessage) {
@@ -38,6 +43,9 @@
             try {
                 // API での isEnable チェック
                 const infoRes = await api.streams.$get({ query: { isHalfWidth: true } });
+                if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                    return false;
+                }
                 if (infoRes.ok) {
                     const infoData = await infoRes.json();
                     const items = infoData?.items || [];
@@ -52,6 +60,9 @@
                 if (i >= 5) {
                     try {
                         const m3u8Res = await fetch(`/streamfiles/stream${id}.m3u8`);
+                        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                            return false;
+                        }
                         if (m3u8Res.ok && (await m3u8Res.text()).includes('#EXTM3U')) {
                             return true;
                         }
@@ -63,20 +74,34 @@
                 // ignore
             }
             await new Promise(resolve => setTimeout(resolve, 300));
+            if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                return false;
+            }
         }
         return false;
     }
 
-    async function startHlsStream(startFn: () => Promise<number>, preparingMessage: string): Promise<boolean> {
+    async function startHlsStream(
+        startFn: () => Promise<number>,
+        preparingMessage: string,
+        sessionSeq: number,
+    ): Promise<boolean> {
         streamType = 'hls';
         isPreparingStream = true;
         statusText = preparingMessage;
 
         const sId = await startFn();
+        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+            void api.streams[':streamId'].$delete({ param: { streamId: String(sId) } }).catch(() => {});
+            return false;
+        }
         streamId = sId;
         startKeepAlive(sId);
 
-        const isReady = await waitForStreamReady(sId);
+        const isReady = await waitForStreamReady(sId, sessionSeq);
+        if (isDestroyed || sessionSeq !== streamSessionSeq) {
+            return false;
+        }
         if (isReady) {
             videoSrc = `/streamfiles/stream${sId}.m3u8?t=${Date.now()}`;
             isHls = true;
@@ -138,23 +163,31 @@
                 isLoadingInfo = false;
             } else {
                 // 📱 HLS 配信
+                const sessionSeq = ++streamSessionSeq;
                 try {
-                    await startHlsStream(async () => {
-                        const res = await api.streams.live[':channelId'].hls.$get({
-                            param: { channelId: String(channelId) },
-                            query: { mode },
-                        });
-                        if (!res.ok) {
-                            const err = new Error(`Failed to start live stream: ${res.status}`) as Error & {
-                                status?: number;
-                            };
-                            err.status = res.status;
-                            throw err;
-                        }
-                        const data = await res.json();
-                        return Number(data.streamId);
-                    }, 'チューナーを確保してライブ配信を生成中...');
+                    await startHlsStream(
+                        async () => {
+                            const res = await api.streams.live[':channelId'].hls.$get({
+                                param: { channelId: String(channelId) },
+                                query: { mode },
+                            });
+                            if (!res.ok) {
+                                const err = new Error(`Failed to start live stream: ${res.status}`) as Error & {
+                                    status?: number;
+                                };
+                                err.status = res.status;
+                                throw err;
+                            }
+                            const data = await res.json();
+                            return Number(data.streamId);
+                        },
+                        'チューナーを確保してライブ配信を生成中...',
+                        sessionSeq,
+                    );
                 } catch (e: unknown) {
+                    if (isDestroyed || sessionSeq !== streamSessionSeq) {
+                        return;
+                    }
                     console.error('Failed to start live stream', e);
                     const httpErr = e as { status?: number; response?: { status?: number } } | null;
                     if (httpErr?.status === 503 || httpErr?.response?.status === 503) {
@@ -166,8 +199,10 @@
                         statusText = 'ライブストリームの開始に失敗しました';
                     }
                 } finally {
-                    isLoadingInfo = false;
-                    isPreparingStream = false;
+                    if (!isDestroyed && sessionSeq === streamSessionSeq) {
+                        isLoadingInfo = false;
+                        isPreparingStream = false;
+                    }
                 }
             }
         } else if (recordedId !== null && !isNaN(recordedId)) {
@@ -200,6 +235,7 @@
     }
 
     async function stopStream() {
+        streamSessionSeq++;
         if (keepAliveInterval) {
             clearInterval(keepAliveInterval);
             keepAliveInterval = null;
@@ -226,7 +262,8 @@
     });
 
     onDestroy(() => {
-        stopStream();
+        isDestroyed = true;
+        void stopStream();
     });
 </script>
 

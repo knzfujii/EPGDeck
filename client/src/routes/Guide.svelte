@@ -228,24 +228,34 @@
     let isFetchingGuide = false;
     let pendingReservesRefresh = false;
     let reservesFetchSeq = 0;
+    let guideFetchSeq = 0;
+    let activeGuideController: AbortController | null = null;
 
     async function fetchGuide(autoScroll = false) {
+        const guideSeq = ++guideFetchSeq;
+        activeGuideController?.abort();
+        const controller = new AbortController();
+        activeGuideController = controller;
+
         isLoading = true;
         isFetchingGuide = true;
         pendingReservesRefresh = false;
         const seq = ++reservesFetchSeq;
         try {
             await channelStore.fetch();
+            if (guideSeq !== guideFetchSeq || controller.signal.aborted) return;
 
             // 番組表の開始時刻を「選択日の 4:00」に設定 (テレビ番組表標準)
-            const start = new Date(selectedDate);
-            start.setHours(4, 0, 0, 0);
-            guideStartAt = start.getTime();
-            guideEndAt = guideStartAt + DISPLAY_HOURS * 60 * 60 * 1000;
+            const targetStart = new Date(selectedDate);
+            targetStart.setHours(4, 0, 0, 0);
+            const targetStartAt = targetStart.getTime();
+            const targetEndAt = targetStartAt + DISPLAY_HOURS * 60 * 60 * 1000;
+            guideStartAt = targetStartAt;
+            guideEndAt = targetEndAt;
 
             const scheduleParams: Record<string, string | number | boolean> = {
-                startAt: guideStartAt,
-                endAt: guideEndAt,
+                startAt: targetStartAt,
+                endAt: targetEndAt,
                 isHalfWidth: true,
             };
             if (selectedType === 'all') {
@@ -259,15 +269,18 @@
 
             const [scheduleRes, reservesRes, recordingRes] = await Promise.all([
                 api.schedules
-                    .$get({
-                        query: scheduleParams,
-                    })
+                    .$get(
+                        {
+                            query: scheduleParams,
+                        },
+                        { init: { signal: controller.signal } },
+                    )
                     .then(async r => (r.ok ? await r.json() : [])),
                 api.reserves
                     .$get({
                         query: {
-                            startAt: guideStartAt,
-                            endAt: guideEndAt,
+                            startAt: targetStartAt,
+                            endAt: targetEndAt,
                             isHalfWidth: true,
                         },
                     })
@@ -278,6 +291,7 @@
                     .then(async r => (r.ok ? await r.json() : { records: [] }))
                     .catch(() => ({ records: [] })),
             ]);
+            if (guideSeq !== guideFetchSeq || controller.signal.aborted) return;
 
             schedules = scheduleRes || [];
             if (seq === reservesFetchSeq) {
@@ -289,12 +303,20 @@
 
             updateCurrentTimeLine();
         } catch (e) {
+            if (controller.signal.aborted || guideSeq !== guideFetchSeq) return;
             console.error('Failed to fetch guide schedules', e);
             snackbar.open({ text: '番組表データの取得に失敗しました', color: 'error' });
         } finally {
-            isFetchingGuide = false;
-            isLoading = false;
+            if (activeGuideController === controller) {
+                activeGuideController = null;
+            }
+            if (guideSeq === guideFetchSeq) {
+                isFetchingGuide = false;
+                isLoading = false;
+            }
         }
+
+        if (guideSeq !== guideFetchSeq) return;
 
         if (pendingReservesRefresh) {
             pendingReservesRefresh = false;
@@ -420,6 +442,9 @@
     });
 
     onDestroy(() => {
+        guideFetchSeq++;
+        activeGuideController?.abort();
+        activeGuideController = null;
         unsubscribeSocket?.();
     });
 

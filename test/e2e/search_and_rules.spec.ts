@@ -628,4 +628,105 @@ test.describe('Search and Rules Management Pages', () => {
         expect(pageErrors).toEqual([]);
         expect(consoleErrors).toEqual([]);
     });
+
+    test('should keep latest search results on /search and preserve query when navigating to rule edit', async ({
+        page,
+    }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        let markSlowStarted!: () => void;
+        const slowStarted = new Promise<void>(resolve => {
+            markSlowStarted = resolve;
+        });
+
+        let releaseSlow!: () => void;
+        const slowGate = new Promise<void>(resolve => {
+            releaseSlow = resolve;
+        });
+
+        const buildProgram = (id: number, name: string) => ({
+            id,
+            channelId: 1,
+            startAt: Date.now() + 3600000,
+            endAt: Date.now() + 7200000,
+            isFree: true,
+            name,
+            description: `${name}の概要`,
+            genre1: 7,
+        });
+
+        await page.route('**/api/schedules/search', async route => {
+            const payload = route.request().postDataJSON() as { option?: { keyword?: string } };
+            const kw = payload?.option?.keyword;
+            if (kw === '遅い番組検索') {
+                markSlowStarted();
+                await slowGate;
+                await route
+                    .fulfill({
+                        status: 200,
+                        contentType: 'application/json',
+                        body: JSON.stringify([buildProgram(8101, '遅い番組結果')]),
+                    })
+                    .catch(() => {});
+                return;
+            }
+            if (kw === '速い番組検索') {
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify([buildProgram(8102, '速い番組結果')]),
+                });
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify([]),
+            });
+        });
+
+        await page.goto('/search');
+        await page.waitForLoadState('networkidle');
+
+        const searchInput = page.getByPlaceholder(/番組名やキーワード/);
+
+        // 1回目の遅い検索を開始
+        await searchInput.fill('遅い番組検索');
+        await searchInput.press('Enter');
+        await slowStarted;
+
+        // 2回目の速い検索を実行
+        await searchInput.fill('速い番組検索');
+        await searchInput.press('Enter');
+        await expect(page.getByText('速い番組結果', { exact: true })).toBeVisible();
+
+        // 1回目のレスポンスを解放しても2回目の結果が維持されること
+        releaseSlow();
+        await page.waitForTimeout(150);
+        await expect(page.getByText('速い番組結果', { exact: true })).toBeVisible();
+        await expect(page.getByText('遅い番組結果', { exact: true })).not.toBeVisible();
+
+        // 番組カードの「ルール追加」から /rule/edit へ遷移した際、遷移先クエリが保持されること
+        await page.locator('button[title="この番組名でルール追加"]').first().click();
+        await page.waitForURL(/\/rule\/edit\?/);
+        const ruleEditUrl = new URL(page.url());
+        expect(ruleEditUrl.searchParams.get('name')).toBe('1');
+        expect(ruleEditUrl.searchParams.get('description')).toBe('0');
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
 });

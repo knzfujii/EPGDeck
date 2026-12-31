@@ -675,6 +675,9 @@
     });
 
     onDestroy(() => {
+        previewSearchSeq++;
+        activePreviewController?.abort();
+        activePreviewController = null;
         unsubscribeSocket?.();
         consumeRuleEditReturnPath();
         if (router.current.pathname !== '/reserves') {
@@ -826,27 +829,40 @@
         return opt;
     }
 
+    let previewSearchSeq = 0;
+    let activePreviewController: AbortController | null = null;
+
     async function handlePreviewSearch() {
+        const requestSeq = ++previewSearchSeq;
+        activePreviewController?.abort();
+        const controller = new AbortController();
+        activePreviewController = controller;
+
         isPreviewSearching = true;
         try {
             await channelStore.fetch();
+            if (requestSeq !== previewSearchSeq || controller.signal.aborted) return;
             const searchOpt = buildSearchOptionPayload();
 
             const [searchRes, reservesRes] = await Promise.all([
                 api.schedules.search
-                    .$post({
-                        json: {
-                            option: searchOpt,
-                            isHalfWidth: true,
-                            limit: 100,
+                    .$post(
+                        {
+                            json: {
+                                option: searchOpt,
+                                isHalfWidth: true,
+                                limit: 100,
+                            },
                         },
-                    })
+                        { init: { signal: controller.signal } },
+                    )
                     .then(async r => (r.ok ? await r.json() : [])),
                 api.reserves
                     .$get({ query: { limit: 1000, isHalfWidth: true } })
                     .then(async r => (r.ok ? await r.json() : { reserves: [] }))
                     .catch(() => ({ reserves: [] })),
             ]);
+            if (requestSeq !== previewSearchSeq || controller.signal.aborted) return;
 
             previewPrograms = searchRes || [];
 
@@ -858,10 +874,16 @@
             }
             previewReservesMap = map;
         } catch (e) {
+            if (controller.signal.aborted || requestSeq !== previewSearchSeq) return;
             console.error('Failed to preview search', e);
             snackbar.open({ text: 'プレビュー検索に失敗しました', color: 'error' });
         } finally {
-            isPreviewSearching = false;
+            if (activePreviewController === controller) {
+                activePreviewController = null;
+            }
+            if (requestSeq === previewSearchSeq) {
+                isPreviewSearching = false;
+            }
         }
     }
 

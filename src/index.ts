@@ -134,7 +134,14 @@ const runService = async () => {
 
     // 終了したら再起動（バックオフ機構付き）
     const log = container.loggerModel.getLogger();
+    let isExitHandled = false;
     const handleExit = () => {
+        if (isExitHandled) {
+            return;
+        }
+        isExitHandled = true;
+        child.removeListener('exit', handleExit);
+        child.removeListener('error', handleExit);
         serviceChild = null;
         operatorShutdown.setServiceChild(null);
         if (operatorShutdown.isShuttingDown()) {
@@ -152,6 +159,10 @@ const runService = async () => {
 
         log.system.fatal(`service process is down. restarting in ${delay}ms (retry count: ${serviceRestartCount})...`);
 
+        if (serviceRestartTimer !== null) {
+            clearTimeout(serviceRestartTimer);
+            serviceRestartTimer = null;
+        }
         serviceRestartTimer = setTimeout(() => {
             serviceRestartTimer = null;
             void runService();

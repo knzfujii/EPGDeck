@@ -37,6 +37,23 @@ const app = new Hono()
             throw new BadRequestError('File is not found', 'FileIsNotFound');
         }
 
+        const recordedId = Number(body['recordedId']);
+        if (!Number.isInteger(recordedId) || recordedId <= 0) {
+            throw new BadRequestError('Invalid recordedId', 'InvalidRecordedId');
+        }
+        const parentDirectoryName = body['parentDirectoryName'];
+        if (typeof parentDirectoryName !== 'string' || parentDirectoryName.trim() === '') {
+            throw new BadRequestError('Invalid parentDirectoryName', 'InvalidParentDirectoryName');
+        }
+        const viewName = body['viewName'];
+        if (typeof viewName !== 'string' || viewName.trim() === '') {
+            throw new BadRequestError('Invalid viewName', 'InvalidViewName');
+        }
+        const fileType = body['fileType'];
+        if (fileType !== 'ts' && fileType !== 'encoded') {
+            throw new BadRequestError('Invalid fileType', 'InvalidFileType');
+        }
+
         const tempDir = config.recording.uploadTempDir;
         if (!fs.existsSync(tempDir)) {
             fs.mkdirSync(tempDir, { recursive: true });
@@ -45,15 +62,20 @@ const app = new Hono()
         const tempFileName = `file-${Date.now().toString(16)}${Math.floor(100000 * Math.random()).toString(16)}`;
         const tempFilePath = path.join(tempDir, tempFileName);
 
-        const fileStream = Readable.fromWeb(file.stream() as any);
-        await pipeline(fileStream, fs.createWriteStream(tempFilePath));
+        try {
+            const fileStream = Readable.fromWeb(file.stream() as any);
+            await pipeline(fileStream, fs.createWriteStream(tempFilePath));
+        } catch (err) {
+            await fs.promises.unlink(tempFilePath).catch(() => {});
+            throw err;
+        }
 
         const option: UploadedVideoFileOption = {
-            recordedId: parseInt(body['recordedId'] as string, 10),
-            parentDirectoryName: body['parentDirectoryName'] as string,
-            viewName: body['viewName'] as string,
-            fileType: body['fileType'] as apid.VideoFileType,
-            fileName: file.name,
+            recordedId,
+            parentDirectoryName,
+            viewName,
+            fileType: fileType as apid.VideoFileType,
+            fileName: path.basename(file.name) || 'uploaded.bin',
             filePath: tempFilePath,
         };
         if (typeof body['subDirectory'] === 'string') {

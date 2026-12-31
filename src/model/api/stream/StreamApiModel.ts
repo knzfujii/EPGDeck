@@ -317,7 +317,7 @@ export default class StreamApiModel implements IStreamApiModel {
         }
 
         return {
-            name: encodeURIComponent(channel.name + '.m3u8'),
+            name: channel.name + '.m3u8',
             playList: this.apiUtil.createM3U8PlayListStr({
                 host: host,
                 isSecure: isSecure,

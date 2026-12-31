@@ -105,6 +105,7 @@ export default class ChannelDB implements IChannelDB {
      * channelType を指定して検索
      */
     public async findChannelTypes(types: apid.ChannelType[], needSort: boolean = false): Promise<Channel[]> {
+        if (types.length === 0) return [];
         const client = this.drizzleOp.getDB();
 
         return await this.promiseRetry.run(async () => {

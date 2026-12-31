@@ -241,5 +241,38 @@ describe('EncodeManageModel Tests', () => {
             expect(dummyEncodeEvent.emitCancelEncode).toHaveBeenCalledWith(1);
             expect(dummyEncodeEvent.emitCancelEncode).toHaveBeenCalledWith(2);
         });
+
+        it('always unlocks execution when encoderModelProvider rejects in push()', async () => {
+            dummyEncoderModelProvider.mockRejectedValueOnce(new Error('ProviderFailed'));
+            const model = createModel();
+
+            await expect(
+                model.push({
+                    recordedId: 1,
+                    sourceVideoFileId: 10,
+                    parentDir: 'default',
+                    mode: 'H.264',
+                    removeOriginal: false,
+                }),
+            ).rejects.toThrow('ProviderFailed');
+
+            expect(dummyExecuteManagementModel.unLockExecution).toHaveBeenCalledWith('exe-2');
+        });
+
+        it('always unlocks execution when encoder.cancel rejects in cancel()', async () => {
+            const model = createModel();
+            await model.push({
+                recordedId: 1,
+                sourceVideoFileId: 10,
+                parentDir: 'default',
+                mode: 'H.264',
+                removeOriginal: false,
+            });
+            createdEncoders[0].cancel.mockRejectedValueOnce(new Error('CancelFailed'));
+
+            await expect(model.cancel(1)).rejects.toThrow('CancelFailed');
+
+            expect(dummyExecuteManagementModel.unLockExecution).toHaveBeenCalledWith('exe-1');
+        });
     });
 });

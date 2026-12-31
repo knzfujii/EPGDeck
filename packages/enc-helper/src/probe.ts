@@ -5,12 +5,15 @@ import type { QualityConfig, QualityPresetName, ProbeResult, EstimateOptions } f
 
 const execFileAsync = promisify(execFile);
 
-const FFMPEG_DEFAULT = fs.existsSync('/opt/ffmpeg9-custom/bin/ffmpeg')
-    ? '/opt/ffmpeg9-custom/bin/ffmpeg'
-    : '/usr/bin/ffmpeg';
-const FFPROBE_DEFAULT = fs.existsSync('/opt/ffmpeg9-custom/bin/ffprobe')
-    ? '/opt/ffmpeg9-custom/bin/ffprobe'
-    : '/usr/bin/ffprobe';
+const getDefaultFfmpeg = (): string => {
+    if (process.env.FFMPEG) return process.env.FFMPEG;
+    return fs.existsSync('/opt/ffmpeg9-custom/bin/ffmpeg') ? '/opt/ffmpeg9-custom/bin/ffmpeg' : '/usr/bin/ffmpeg';
+};
+
+const getDefaultFfprobe = (): string => {
+    if (process.env.FFPROBE) return process.env.FFPROBE;
+    return fs.existsSync('/opt/ffmpeg9-custom/bin/ffprobe') ? '/opt/ffmpeg9-custom/bin/ffprobe' : '/usr/bin/ffprobe';
+};
 
 /**
  * クオリティ指定のプリセット定義
@@ -51,7 +54,7 @@ export const QUALITY_PRESETS: Record<QualityPresetName, QualityConfig> = {
  */
 export async function getProbeMediaInfo(
     filePath: string,
-    ffprobePath: string = FFPROBE_DEFAULT,
+    ffprobePath: string = getDefaultFfprobe(),
 ): Promise<{ duration: number; width: number; height: number }> {
     try {
         const { stdout } = await execFileAsync(ffprobePath, [
@@ -94,7 +97,7 @@ export async function probeSampleBitrate(
     } = {},
 ): Promise<number | null> {
     const {
-        ffmpegPath = FFMPEG_DEFAULT,
+        ffmpegPath = getDefaultFfmpeg(),
         vaapiDevice = '/dev/dri/renderD128',
         probeWidth = 1440,
         probeHeight = 1080,
@@ -152,12 +155,10 @@ export function resolveQualityConfig(quality?: QualityPresetName | number | stri
         // CRF 数値指定 (例: 18〜28) に応じた連続スケーリング
         const t = Math.max(0, Math.min(1, (27 - num) / (27 - 19)));
         const minBps = Math.round(
-            QUALITY_PRESETS.economy.minBps +
-                (QUALITY_PRESETS.highest.minBps - QUALITY_PRESETS.economy.minBps) * t,
+            QUALITY_PRESETS.economy.minBps + (QUALITY_PRESETS.highest.minBps - QUALITY_PRESETS.economy.minBps) * t,
         );
         const maxBps = Math.round(
-            QUALITY_PRESETS.economy.maxBps +
-                (QUALITY_PRESETS.highest.maxBps - QUALITY_PRESETS.economy.maxBps) * t,
+            QUALITY_PRESETS.economy.maxBps + (QUALITY_PRESETS.highest.maxBps - QUALITY_PRESETS.economy.maxBps) * t,
         );
         return {
             crfEquivalent: num,
@@ -173,16 +174,13 @@ export function resolveQualityConfig(quality?: QualityPresetName | number | stri
 /**
  * 高度コンテンツ適応型ビットレート自動推定 (1: デュアルQP傾き, 2: 広域探索, 3: 分散マージン)
  */
-export async function estimateOptimalBitrate(
-    filePath: string,
-    options: EstimateOptions = {},
-): Promise<ProbeResult> {
+export async function estimateOptimalBitrate(filePath: string, options: EstimateOptions = {}): Promise<ProbeResult> {
     const {
         quality = 'high',
         samples = null,
         sampleDuration = 1.2,
-        ffmpegPath = FFMPEG_DEFAULT,
-        ffprobePath = FFPROBE_DEFAULT,
+        ffmpegPath = getDefaultFfmpeg(),
+        ffprobePath = getDefaultFfprobe(),
         vaapiDevice = '/dev/dri/renderD128',
         targetWidth = 1440,
         targetHeight = 1080,
@@ -276,7 +274,7 @@ export async function estimateOptimalBitrate(
     validSamples.sort((a, b) => a.kbps - b.kbps);
     const trimmed = validSamples.length >= 6 ? validSamples.slice(1, -1) : validSamples;
 
-    const rates = trimmed.map((s) => s.kbps);
+    const rates = trimmed.map(s => s.kbps);
     const mean = rates.reduce((a, b) => a + b, 0) / rates.length;
     const variance = rates.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / rates.length;
     const stdDev = Math.sqrt(variance);
@@ -295,7 +293,7 @@ export async function estimateOptimalBitrate(
 
     // デュアルQP傾き測定 (最難関の上位2箇所だけ QP 24 を追加測定)
     const peakSamples = trimmed.slice(-2);
-    const qp24Promises = peakSamples.map((s) =>
+    const qp24Promises = peakSamples.map(s =>
         probeSampleBitrate(filePath, s.time, sampleDuration, {
             ffmpegPath,
             vaapiDevice,

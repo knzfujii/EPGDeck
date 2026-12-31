@@ -1,6 +1,17 @@
 import * as fs from 'fs';
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import ProcessUtil from '../../src/util/ProcessUtil.js';
 import StorageManageModel from '../../src/model/operator/storage/StorageManageModel.js';
+
+const mockSpawn = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', async importOriginal => {
+    const actual = await importOriginal<typeof import('node:child_process')>();
+    return {
+        ...actual,
+        spawn: mockSpawn,
+    };
+});
 
 describe('StorageManageModel Tests', () => {
     let dummyLogger: any;
@@ -164,5 +175,45 @@ describe('StorageManageModel Tests', () => {
         const freeMB = await (model as any).getFreeSizeMB('/dummy/path');
 
         expect(freeMB).toBe(102400); // exactly 100GB in MB
+    });
+
+    it('should catch async spawn error event from limitCmd without crashing', async () => {
+        const errorLogSpy = vi.fn();
+        dummyLogger = {
+            getLogger: () => ({
+                system: { info: vi.fn(), error: errorLogSpy, warn: vi.fn(), debug: vi.fn() },
+            }),
+        };
+        dummyConfig = {
+            getConfig: () => ({
+                recording: {
+                    storageCheckIntervalSeconds: 60,
+                    directories: [
+                        {
+                            name: 'recorded',
+                            path: '/dummy/recorded',
+                            limitThreshold: 102400,
+                            limitCmd: '/dummy/limit_cmd',
+                            action: 'none',
+                        },
+                    ],
+                },
+            }),
+        };
+
+        vi.spyOn(fs.promises, 'statfs').mockResolvedValue({
+            bavail: (50 * 1024 * 1024 * 1024) / 4096,
+            bsize: 4096,
+        } as any);
+        vi.spyOn(ProcessUtil, 'parseCmdStr').mockReturnValue({ bin: '/dummy/limit_cmd', args: [] });
+
+        const mockChild = new EventEmitter();
+        mockSpawn.mockReturnValueOnce(mockChild);
+
+        const model = new StorageManageModel(dummyLogger, dummyConfig, dummyRecordedManage, dummyRecordedDB);
+        await (model as any).check(dummyConfig.getConfig().recording.directories);
+
+        expect(() => mockChild.emit('error', new Error('EACCES'))).not.toThrow();
+        expect(errorLogSpy).toHaveBeenCalledWith('limit cmd error: /dummy/limit_cmd');
     });
 });

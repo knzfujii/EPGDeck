@@ -165,14 +165,15 @@ abstract class StreamBaseModel<T> implements IStreamBaseModel<T> {
             const parentPlayListName = `stream${streamId}.m3u8`;
             const childPlayListName = `stream${streamId}-child.m3u8`;
             const subtitlePlayListName = `stream${streamId}-child_vtt.m3u8`;
+            const streamFilePattern = new RegExp(`^stream${streamId}(?:\\.|-|_)`);
 
             let hasParentPlayList = false;
             let hasChildPlayList = false;
             let hasSubtitlePlayList = false;
             let fileCnt = 0;
             for (const f of fileList) {
-                if (f.match(`stream${streamId}`)) {
-                    if (f.match(/.m3u8/)) {
+                if (streamFilePattern.test(f)) {
+                    if (f.endsWith('.m3u8')) {
                         if (f === parentPlayListName) {
                             hasParentPlayList = true;
                         } else if (f === childPlayListName) {
@@ -180,7 +181,7 @@ abstract class StreamBaseModel<T> implements IStreamBaseModel<T> {
                         } else if (f === subtitlePlayListName) {
                             hasSubtitlePlayList = true;
                         }
-                    } else if (!!f.match(/.vtt/) === false) {
+                    } else if (!f.endsWith('.vtt')) {
                         fileCnt += 1;
                     }
                 }

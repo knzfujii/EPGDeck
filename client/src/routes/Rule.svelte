@@ -283,12 +283,6 @@
         scrollToTop();
     }
 
-    function onInput(val: string) {
-        if (val === '' && activeKeyword !== '') {
-            clearSearch();
-        }
-    }
-
     // 新規作成ページへ遷移
     function goCreateRule() {
         if (readOnlyStore.isReadOnly) return;
@@ -435,7 +429,6 @@
                         size="md"
                         onsubmit={handleSearch}
                         onclear={clearSearch}
-                        oninput={onInput}
                     />
                 </div>
 

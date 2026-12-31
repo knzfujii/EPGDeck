@@ -666,5 +666,84 @@ describe('Drizzle ORM DAO CRUD & Query Operations Tests', () => {
 
             expect(await videoFileDB.findRecentEncoded(0)).toEqual([]);
         });
+
+        it('findOldByParentDirectoryName returns oldest removable video file within target directory only', async () => {
+            const createRecorded = async (
+                name: string,
+                startAt: number,
+                options: { isProtected?: boolean; isRecording?: boolean } = {},
+            ): Promise<number> => {
+                const rec = new Recorded();
+                rec.channelId = 1001;
+                rec.isProtected = options.isProtected ?? false;
+                rec.startAt = startAt;
+                rec.endAt = startAt + 3600000;
+                rec.duration = 3600000;
+                rec.name = name;
+                rec.halfWidthName = name;
+                rec.isRecording = options.isRecording ?? false;
+                return await recordedDB.insertOnce(rec);
+            };
+
+            const insertVideo = async (
+                recordedId: number,
+                parentDirectoryName: string,
+                type: apid.VideoFileType,
+                name: string,
+                filePath: string,
+            ): Promise<number> => {
+                const vf = new VideoFile();
+                vf.recordedId = recordedId;
+                vf.parentDirectoryName = parentDirectoryName;
+                vf.filePath = filePath;
+                vf.type = type;
+                vf.name = name;
+                vf.size = 1000;
+                return await videoFileDB.insertOnce(vf);
+            };
+
+            // 保護済み・録画中は除外されること
+            const protectedRecId = await createRecorded('Protected Old', 1700000000000, { isProtected: true });
+            const recordingRecId = await createRecorded('Recording Old', 1700000001000, { isRecording: true });
+            await insertVideo(protectedRecId, 'recorded', 'ts', 'TS', 'protected.m2ts');
+            await insertVideo(recordingRecId, 'recorded', 'ts', 'TS', 'recording.m2ts');
+
+            // 同一番組が複数保存先にファイルを持つ場合
+            const sharedRecId = await createRecorded('Shared Program', 1700000010000);
+            const sharedTsId1 = await insertVideo(sharedRecId, 'recorded', 'ts', 'TS-1', 'shared-1.m2ts');
+            await insertVideo(sharedRecId, 'recorded', 'ts', 'TS-2', 'shared-2.m2ts');
+            const sharedEncodedId = await insertVideo(sharedRecId, 'encoded', 'encoded', 'MP4', 'shared.mp4');
+
+            // encoded 側にさらに古い番組がある場合でも recorded 検索では混入しないこと
+            const olderEncodedRecId = await createRecorded('Older Encoded Only', 1700000005000);
+            const olderEncodedFileId = await insertVideo(
+                olderEncodedRecId,
+                'encoded',
+                'encoded',
+                'MP4',
+                'older-encoded.mp4',
+            );
+
+            // recorded 側には同一 startAt で複数ファイルのうち最小 videoFiles.id を返すこと
+            const oldestRecorded = await videoFileDB.findOldByParentDirectoryName('recorded');
+            expect(oldestRecorded).not.toBeNull();
+            expect(oldestRecorded?.id).toBe(sharedTsId1);
+            expect(oldestRecorded?.parentDirectoryName).toBe('recorded');
+            expect(oldestRecorded?.recordedId).toBe(sharedRecId);
+
+            // encoded 側は encoded 内で最古のファイルを返すこと
+            const oldestEncoded = await videoFileDB.findOldByParentDirectoryName('encoded');
+            expect(oldestEncoded).not.toBeNull();
+            expect(oldestEncoded?.id).toBe(olderEncodedFileId);
+            expect(oldestEncoded?.parentDirectoryName).toBe('encoded');
+
+            // olderEncodedFile を削除すると sharedRec の encoded ファイルが返ること
+            await videoFileDB.deleteOnce(olderEncodedFileId);
+            const nextEncoded = await videoFileDB.findOldByParentDirectoryName('encoded');
+            expect(nextEncoded?.id).toBe(sharedEncodedId);
+
+            // 対象ファイルが存在しない保存先では null を返すこと
+            expect(await videoFileDB.findOldByParentDirectoryName('empty_dir')).toBeNull();
+        });
     });
 });

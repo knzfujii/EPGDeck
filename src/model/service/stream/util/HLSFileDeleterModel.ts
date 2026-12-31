@@ -44,11 +44,12 @@ export default class HLSFileDeleterModel implements IHLSFileDeleterModel {
 
         const option: HLSFileDeleterOption = this.option;
 
+        const streamFilePattern = new RegExp(`^stream${option.streamId}(?:\\.|-|_)`);
         let targetFiles = (await FileUtil.readDir(this.option.streamFilePath)).filter(file => {
-            return (
-                (fileNum === 0 && file.match('.m3u8') && file.match(`stream${option.streamId}`)) ||
-                file.match(`stream${option.streamId}`)
-            );
+            if (!streamFilePattern.test(file)) {
+                return false;
+            }
+            return fileNum === 0 || !file.endsWith('.m3u8');
         });
 
         targetFiles = targetFiles.sort();

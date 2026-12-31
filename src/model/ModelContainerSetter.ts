@@ -381,7 +381,7 @@ export const set = (container: ModelContainer): void => {
     );
     container.registerSingleton<IStorageManageModel>(
         'IStorageManageModel',
-        c => new StorageManageModel(c.loggerModel, c.configuration, c.recordedManageModel, c.recordedDB),
+        c => new StorageManageModel(c.loggerModel, c.configuration, c.recordedManageModel, c.videoFileDB),
     );
     container.registerSingleton<IOperatorShutdownModel>(
         'IOperatorShutdownModel',

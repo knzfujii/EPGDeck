@@ -18,4 +18,5 @@ export default interface IVideoFileDB {
     findAll(): Promise<VideoFile[]>;
     findRecentEncoded(limit: number): Promise<VideoFile[]>;
     findByParentAndQuery(parentDirectoryName: string, query: string): Promise<VideoFile[]>;
+    findOldByParentDirectoryName(parentDirectoryName: string): Promise<VideoFile | null>;
 }

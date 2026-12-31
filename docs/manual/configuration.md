@@ -179,7 +179,7 @@ recording:
     - name: recorded
       path: '%ROOT%/recorded'
       limitThreshold: 102400       # 空き容量限界閾値(MB単位。102400 = 100GB)
-      action: remove               # 閾値を下回ったときの動作: 'remove' (古い録画を自動削除) または 'none' (省略時: none)
+      action: remove               # 閾値を下回ったときの動作: 'remove' (対象保存先の古い録画ファイルを自動削除) または 'none' (省略時: none)
       # limitCmd: '%ROOT%/config/limit.sh' # 閾値を下回ったときに実行する外部コマンド (省略可)
   tempDir: '%ROOT%/recorded_tmp'   # 一時録画ディレクトリ（指定時は録画完了後に正規ディレクトリへ移動）
   # ※ 録画一時ディレクトリを RAM ディスク (/dev/shm) や SSD に配置するベストプラクティスについては
@@ -223,7 +223,7 @@ recording:
 
 ### `recording.directories`（保存先ディレクトリ・容量管理）
 - **`limitThreshold`**: 空き容量限界閾値を **MB 単位** で指定します（例: `102400` で 100GB）。空き容量がこの値を下回ると `action` や `limitCmd` がトリガーされます。
-- **`action`**: 閾値を下回った際の動作です。`'remove'` を指定すると、空き容量が閾値を回復するまで最も古い保護されていない録画ファイルを順次自動削除します。`'none'` または未指定時は削除を行いません。
+- **`action`**: 閾値を下回った際の動作です。`'remove'` を指定すると、閾値を下回った保存先ディレクトリ内の保護されていない録画完了済みファイルを古い順に自動削除します（その番組の最後のファイルが削除された場合は録画情報も自動削除されます）。`'none'` または未指定時は削除を行いません。
 - **`limitCmd`**: 閾値を下回った際に実行する外部コマンドを指定します。通知スクリプトの実行などに利用できます。
 
 ### `recording.copyKeywordToDirectory`（サブディレクトリ自動設定）

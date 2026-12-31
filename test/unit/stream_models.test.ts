@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
+import FileUtil from '../../src/util/FileUtil.js';
 import LiveHLSStreamModel from '../../src/model/service/stream/LiveHLSStreamModel.js';
 import LiveStreamModel from '../../src/model/service/stream/LiveStreamModel.js';
 import RecordedHLSStreamModel from '../../src/model/service/stream/RecordedHLSStreamModel.js';
@@ -62,6 +63,7 @@ describe('Stream Concrete Models Tests', () => {
         };
         dummySocketIO = {
             notifyStreamInfo: vi.fn(),
+            notifyClient: vi.fn(),
         };
         dummyVideoFileDB = {
             findId: vi.fn(),
@@ -193,6 +195,34 @@ describe('Stream Concrete Models Tests', () => {
             expect(poption).not.toBeNull();
             expect(poption?.cmd).toBe('/usr/bin/ffmpeg -i pipe:0 /tmp/stream/stream5.m3u8');
             expect(poption?.output).toBe('/tmp/stream/stream5.m3u8');
+        });
+
+        it('startCheckStreamEnable ignores segment files from prefixed stream IDs', async () => {
+            vi.useFakeTimers();
+            const readDirSpy = vi
+                .spyOn(FileUtil, 'readDir')
+                .mockResolvedValueOnce(['stream1.m3u8', 'stream10-000000000.ts'])
+                .mockResolvedValueOnce(['stream1.m3u8', 'stream1-000000000.ts']);
+            const model = createModel();
+
+            try {
+                (model as any).startCheckStreamEnable(1);
+
+                await vi.advanceTimersByTimeAsync(100);
+                expect((model as any).isEnableStream).toBe(false);
+                expect(dummySocketIO.notifyClient).not.toHaveBeenCalled();
+
+                await vi.advanceTimersByTimeAsync(100);
+                expect((model as any).isEnableStream).toBe(true);
+                expect(dummySocketIO.notifyClient).toHaveBeenCalledTimes(1);
+            } finally {
+                if ((model as any).streamCheckTimer !== null) {
+                    clearInterval((model as any).streamCheckTimer);
+                    (model as any).streamCheckTimer = null;
+                }
+                readDirSpy.mockRestore();
+                vi.useRealTimers();
+            }
         });
     });
 

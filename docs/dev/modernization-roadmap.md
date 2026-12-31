@@ -449,6 +449,21 @@ flowchart TD
   - `LoggerModel.getLogger()` の暗黙初期化で `setupFileStream()` を呼ばないこと。
   - `OperatorShutdownModel` の `serviceChild` 停止時に `child.removeAllListeners()`（引数なし）で `'message'` リスナーを剥がさないこと（`Service` 終了時ログの受信保護のため `'exit'` / `'error'` のみ解除する）。
 
+#### 3.19 HLS 一時ファイル名境界の厳格化と保存先単位ストレージ自動削除 (ADR)
+> **ステータス**: 実装完了
+
+- **対象ファイル**: `src/model/service/stream/util/HLSFileDeleterModel.ts`, `src/model/service/stream/base/StreamBaseModel.ts`, `src/model/db/IVideoFileDB.ts`, `src/model/db/VideoFileDB.ts`, `src/model/db/RecordedDB.ts`, `src/model/operator/storage/StorageManageModel.ts`, `src/model/ModelContainerSetter.ts`, `test/unit/hls_file_deleter.test.ts`, `test/unit/stream_models.test.ts`, `test/unit/dao_crud.test.ts`, `test/unit/storage_manage.test.ts`
+- **Why (意思決定理由と背景)**:
+  1. **HLS 一時ファイル名の境界厳格化（別ストリーム衝突防止）**:
+     - `HLSFileDeleterModel` および `StreamBaseModel.startCheckStreamEnable()` が `stream${streamId}` の単純前方一致だったため、`streamId = 1` の準備・削除処理が同時稼働中の `stream10`〜`stream19` 番台のプレイリストやセグメントファイルを誤認識・誤削除するリスクがあった。
+     - 標準コマンドの命名規則（`stream%streamNum%-%09d.ts` 等）および `.m3u8` / `_` 区切りに合わせて `^stream${streamId}(?:\.|-|_)` へ厳格化し、桁違いの `streamId` との衝突を防止した。
+  2. **ストレージ容量制限 `action: remove` の保存先ファイル単位削除**:
+     - 空き容量チェックは保存先ディレクトリ（`recording.directories`）ごとに個別実行していたが、削除候補取得が全保存先横断の `RecordedDB.findOld()` だったため、複数ドライブ構成では別ドライブの録画ばかり削除され対象ドライブの空き容量が回復しない不整合や、別保存先に退避済みのエンコード済みファイルまで巻き添え削除される問題があった。
+     - `VideoFileDB.findOldByParentDirectoryName()` と `RecordedManageModel.deleteVideoFile()` による保存先内ファイル単位削除へ統一（その番組の最後の 1 ファイル削除時は番組レコードも自動削除）。あわせて録画中（`isRecording: true`）の除外を `VideoFileDB.findOldByParentDirectoryName()` および `RecordedDB.findOld()` の双方に追加した。
+- **設計制約**:
+  - `HLSFileDeleterModel` および `StreamBaseModel.startCheckStreamEnable()` のファイル名判定を単純前方一致（`match(\`stream${streamId}\`)`）へ戻さないこと。
+  - `StorageManageModel` の自動削除対象検索を全保存先横断の `RecordedDB.findOld()` や番組丸ごと削除（`recordedManage.delete()`）へ戻さないこと。
+
 
 
 

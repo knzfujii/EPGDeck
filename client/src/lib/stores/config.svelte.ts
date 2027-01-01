@@ -35,6 +35,11 @@ class ConfigStore {
     copyKeywordToDirectory = $derived<boolean>(this.config?.copyKeywordToDirectory ?? false);
 
     /**
+     * ドロップ・エラー0件時にドロップログ実ファイルを自動削除する設定か
+     */
+    dropLogDeleteOnNoDrop = $derived<boolean>(this.config?.dropLogDeleteOnNoDrop ?? true);
+
+    /**
      * サーバー設定を取得する（取得済みの場合はキャッシュを即座に返す）
      */
     public async fetch(force = false): Promise<apid.Config | null> {

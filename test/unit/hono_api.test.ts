@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it, beforeEach } from 'vitest';
 import createHonoApp from '../../src/model/service/hono/createHonoApp.js';
 import IConfigFile from '../../src/model/IConfigFile.js';
@@ -404,5 +407,44 @@ describe('Hono REST API Integration Tests', () => {
         const appWithEmptyStreamDir = createHonoApp(emptyTempDirConfig, dummyLog);
         const res = await appWithEmptyStreamDir.request('/streamfiles/package.json');
         expect(res.status).toBe(404);
+    });
+
+    it('POST /api/videos/upload removes temp file when addUploadedVideoFile fails', async () => {
+        const uploadTempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'epgdeck-upload-test-'));
+        try {
+            const uploadConfig = {
+                ...dummyConfig,
+                recording: {
+                    ...dummyConfig.recording,
+                    uploadTempDir,
+                },
+            } as any;
+            container.rebind('IRecordedApiModel').toConstantValue({
+                gets: async () => dummyRecorded,
+                get: async (id: number) => dummyRecorded.records.find(r => r.id === id) || null,
+                addUploadedVideoFile: async () => {
+                    throw new Error('AddUploadedFailed');
+                },
+            });
+
+            const uploadApp = createHonoApp(uploadConfig, dummyLog);
+            const formData = new FormData();
+            formData.append('recordedId', '1');
+            formData.append('parentDirectoryName', 'recorded');
+            formData.append('viewName', 'MP4');
+            formData.append('fileType', 'encoded');
+            formData.append('file', new File(['dummy video bytes'], 'test.mp4', { type: 'video/mp4' }));
+
+            const res = await uploadApp.request('/api/videos/upload', {
+                method: 'POST',
+                body: formData,
+            });
+            expect(res.status).toBe(500);
+
+            const remainingFiles = await fs.promises.readdir(uploadTempDir);
+            expect(remainingFiles).toEqual([]);
+        } finally {
+            await fs.promises.rm(uploadTempDir, { recursive: true, force: true });
+        }
     });
 });

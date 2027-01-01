@@ -22,7 +22,13 @@
         getTotalVideoFileSize,
         getTopMp4File,
     } from '../lib/utils/video';
-    import { parseDropLog, getDropCategoryLabel, hasDropLogFileContent, type DropMarker } from '../lib/utils/dropLog';
+    import {
+        parseDropLog,
+        getDropCategoryLabel,
+        hasDropLogFileContent,
+        shouldFetchDropLogFile,
+        type DropMarker,
+    } from '../lib/utils/dropLog';
     import { openWithExternalPlayer, isMobileOrTabletDevice } from '../lib/utils/urlScheme';
     import VideoPlayer from '../lib/components/video/VideoPlayer.svelte';
     import StreamSelectModal, { type StreamSelectPlayParams } from '../lib/components/video/StreamSelectModal.svelte';
@@ -832,28 +838,37 @@
 
     // ドロップログ表示
     async function openDropLog() {
-        if (!recorded?.dropLogFile) return;
+        const targetRecordedId = recorded?.id;
+        const dropLogFile = recorded?.dropLogFile;
+        if (!targetRecordedId || !dropLogFile) return;
         isDropLogModalOpen = true;
         dropLogContent = null;
 
-        if (!hasDropLogFileContent(recorded.dropLogFile)) {
-            // ドロップ0件の場合はログ実ファイルが生成/保持されないためAPIを取得しない
+        await configStore.fetch();
+        if (isDestroyed || recorded?.id !== targetRecordedId) return;
+
+        if (!shouldFetchDropLogFile(dropLogFile, configStore.dropLogDeleteOnNoDrop)) {
+            // ドロップ0件かつ自動削除設定（デフォルト）の場合は実ファイルが存在しないためAPIを取得しない
             return;
         }
 
         isLoadingDropLog = true;
         try {
             const res = await api.dropLogs[':dropLogFileId'].$get({
-                param: { dropLogFileId: String(recorded.dropLogFile.id) },
+                param: { dropLogFileId: String(dropLogFile.id) },
                 query: {},
             });
+            if (isDestroyed || recorded?.id !== targetRecordedId) return;
             if (!res.ok) throw new Error(`Status ${res.status}`);
             dropLogContent = await res.text();
         } catch (e) {
+            if (isDestroyed || recorded?.id !== targetRecordedId) return;
             console.error('Failed to fetch drop log', e);
             dropLogContent = null;
         } finally {
-            isLoadingDropLog = false;
+            if (!isDestroyed && recorded?.id === targetRecordedId) {
+                isLoadingDropLog = false;
+            }
         }
     }
 
@@ -997,7 +1012,7 @@
                 <div class="relative">
                     {#if isActionMenuOpen}
                         <div
-                            class="fixed inset-0 z-40 cursor-default"
+                            class="fixed inset-0 z-20 cursor-default"
                             onclick={() => (isActionMenuOpen = false)}
                             role="presentation"
                         ></div>
@@ -1016,7 +1031,7 @@
 
                     {#if isActionMenuOpen}
                         <div
-                            class="absolute right-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 bg-white py-2 shadow-xl z-50 dark:border-slate-800 dark:bg-slate-900 animate-in fade-in zoom-in-95 duration-100"
+                            class="absolute right-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 bg-white py-2 shadow-xl z-30 dark:border-slate-800 dark:bg-slate-900 animate-in fade-in zoom-in-95 duration-100"
                             role="menu"
                         >
                             {#if readOnlyStore.canPlayRecorded(recorded.videoFiles)}
@@ -1929,13 +1944,15 @@
                             </div>
                         </div>
 
-                        {#if recorded.dropLogFile.dropCnt === 0 && recorded.dropLogFile.errorCnt === 0 && recorded.dropLogFile.scramblingCnt === 0}
+                        {#if !hasDropLogFileContent(recorded.dropLogFile)}
                             <div
                                 class="rounded-xl bg-emerald-50/70 p-3 text-center text-xs font-medium text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
                             >
                                 ドロップ・エラーは検出されませんでした（正常）
                             </div>
-                        {:else if isLoadingDropLog}
+                        {/if}
+
+                        {#if isLoadingDropLog}
                             <p class="py-4 text-center text-xs text-slate-400">詳細ログを読み込み中...</p>
                         {:else if dropLogContent}
                             {#if parsedDropMarkers.length > 0}
@@ -2007,7 +2024,7 @@
                                 <pre
                                     class="mt-2 max-h-40 overflow-auto rounded-xl bg-slate-50 p-3 font-mono text-[11px] text-slate-700 dark:bg-slate-950 dark:text-slate-300 whitespace-pre-wrap border border-slate-100 dark:border-slate-800">{dropLogContent}</pre>
                             </details>
-                        {:else}
+                        {:else if hasDropLogFileContent(recorded.dropLogFile)}
                             <p class="py-2 text-center text-xs text-slate-400">詳細ログファイルは存在しません</p>
                         {/if}
                     </div>

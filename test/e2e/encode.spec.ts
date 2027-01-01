@@ -354,4 +354,92 @@ test.describe('Encode Feature & Recorded Detail Encode Modal', () => {
             expect(hasOverflow).toBe(false);
         }
     });
+
+    test('should keep latest encode progress when an earlier response resolves late', async ({ page }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on('console', msg => {
+            if (msg.type() === 'error') {
+                const text = msg.text();
+                if (!text.includes('chrome-extension://') && !text.includes('favicon.ico')) {
+                    consoleErrors.push(text);
+                }
+            }
+        });
+        page.on('pageerror', err => {
+            pageErrors.push(err.message);
+        });
+
+        let markSlowStarted!: () => void;
+        const slowStarted = new Promise<void>(resolve => {
+            markSlowStarted = resolve;
+        });
+
+        let releaseSlow!: () => void;
+        const slowGate = new Promise<void>(resolve => {
+            releaseSlow = resolve;
+        });
+
+        let requestCount = 0;
+        await page.route(/\/api\/encode/, async route => {
+            requestCount++;
+            if (requestCount === 1) {
+                markSlowStarted();
+                await slowGate;
+                await route
+                    .fulfill({
+                        status: 200,
+                        contentType: 'application/json',
+                        body: JSON.stringify({
+                            runningItems: [
+                                {
+                                    id: 101,
+                                    mode: 'H.265',
+                                    percent: 10.0,
+                                    recorded: { id: 1, name: '進捗テスト番組' },
+                                },
+                            ],
+                            waitItems: [],
+                            finishedItems: [],
+                        }),
+                    })
+                    .catch(() => {});
+                return;
+            }
+
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    runningItems: [
+                        {
+                            id: 101,
+                            mode: 'H.265',
+                            percent: 80.0,
+                            recorded: { id: 1, name: '進捗テスト番組' },
+                        },
+                    ],
+                    waitItems: [],
+                    finishedItems: [],
+                }),
+            });
+        });
+
+        await page.goto('/encode');
+        await slowStarted;
+
+        // 更新ボタンで 2 回目の最新リクエストを発生させ、先に完了させる
+        await page.getByRole('button', { name: '更新' }).click();
+        await expect(page.getByText('80.0%')).toBeVisible();
+
+        // 1 回目の古いレスポンス (10.0%) が遅れて返っても巻き戻らないこと
+        releaseSlow();
+        await page.waitForTimeout(150);
+        await expect(page.getByText('80.0%')).toBeVisible();
+        await expect(page.getByText('10.0%')).toHaveCount(0);
+
+        expect(pageErrors).toEqual([]);
+        expect(consoleErrors).toEqual([]);
+    });
 });

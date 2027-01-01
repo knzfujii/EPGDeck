@@ -216,6 +216,85 @@ describe('VideoApiModel - getVtt', () => {
         expect(vtt1).toContain('Shared');
         expect(vtt2).toBe(vtt1);
     });
+
+    it('should preserve multibyte UTF-8 characters split across stdout chunks', async () => {
+        const filePath = '/path/to/japanese.mp4';
+        mockVideoUtil.getFullFilePathFromId.mockResolvedValue(filePath);
+        vi.spyOn(FileUtil, 'stat').mockResolvedValue({ mtimeMs: 4000 } as any);
+
+        const expectedVtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n日本語字幕テスト\n';
+        const fullBuf = Buffer.from(expectedVtt, 'utf-8');
+        // マルチバイト文字「日」の途中バイトで分割
+        const splitIdx = fullBuf.indexOf(Buffer.from('日本語', 'utf-8')) + 1;
+        const chunk1 = fullBuf.subarray(0, splitIdx);
+        const chunk2 = fullBuf.subarray(splitIdx);
+
+        const mockStdout = new EventEmitter();
+        const mockChild = new EventEmitter() as any;
+        mockChild.stdout = mockStdout;
+        mockChild.kill = vi.fn();
+
+        vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+            process.nextTick(() => {
+                mockStdout.emit('data', chunk1);
+                mockStdout.emit('data', chunk2);
+                mockChild.emit('close', 0);
+            });
+            return mockChild;
+        });
+
+        const vtt = await videoApiModel.getVtt(60);
+        expect(vtt).toBe(expectedVtt);
+        expect(vtt).not.toContain('\uFFFD');
+    });
+
+    it('should kill hanging FFmpeg process on timeout without poisoning cache', async () => {
+        vi.useFakeTimers();
+        const filePath = '/path/to/hanging.mp4';
+        mockVideoUtil.getFullFilePathFromId.mockResolvedValue(filePath);
+        vi.spyOn(FileUtil, 'stat').mockResolvedValue({ mtimeMs: 5000 } as any);
+
+        const killSpy = vi.fn();
+        const spawnSpy = vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
+            const mockStdout = new EventEmitter();
+            const mockChild = new EventEmitter() as any;
+            mockChild.stdout = mockStdout;
+            mockChild.kill = killSpy;
+            return mockChild;
+        });
+
+        try {
+            const p = videoApiModel.getVtt(70);
+            await vi.advanceTimersByTimeAsync(30000);
+            const result = await p;
+
+            expect(result).toBe('WEBVTT\n\n');
+            expect(killSpy).toHaveBeenCalledWith('SIGKILL');
+            expect(spawnSpy).toHaveBeenCalledTimes(1);
+
+            // タイムアウト結果はキャッシュされないため、次回呼び出しで再実行される
+            spawnSpy.mockImplementationOnce(() => {
+                const mockStdout = new EventEmitter();
+                const mockChild = new EventEmitter() as any;
+                mockChild.stdout = mockStdout;
+                mockChild.kill = vi.fn();
+                process.nextTick(() => {
+                    mockStdout.emit('data', Buffer.from('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nRecovered\n'));
+                    mockChild.emit('close', 0);
+                });
+                return mockChild;
+            });
+
+            const retryPromise = videoApiModel.getVtt(70);
+            await vi.advanceTimersByTimeAsync(0);
+            const recovered = await retryPromise;
+
+            expect(spawnSpy).toHaveBeenCalledTimes(2);
+            expect(recovered).toContain('Recovered');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
 
 describe('VideoApiModel - getFullFilePath', () => {

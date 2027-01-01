@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasDropLogFileContent, parseDropLog } from '../../client/src/lib/utils/dropLog';
+import { hasDropLogFileContent, parseDropLog, shouldFetchDropLogFile } from '../../client/src/lib/utils/dropLog';
 
 describe('dropLog utility', () => {
     it('should parse drop log lines with timecode format', () => {
@@ -151,5 +151,17 @@ scrambling (pid: 0x0100, name: MPEG2 VIDEO, time: 2026/09/11 22:50:00, timecode:
         expect(hasDropLogFileContent({ dropCnt: 1, errorCnt: 0, scramblingCnt: 0 })).toBe(true);
         expect(hasDropLogFileContent({ dropCnt: 0, errorCnt: 2, scramblingCnt: 0 })).toBe(true);
         expect(hasDropLogFileContent({ dropCnt: 0, errorCnt: 0, scramblingCnt: 3 })).toBe(true);
+    });
+
+    it('shouldFetchDropLogFile should respect deleteOnNoDrop when all counts are zero', () => {
+        const zeroSummary = { dropCnt: 0, errorCnt: 0, scramblingCnt: 0 };
+        const nonZeroSummary = { dropCnt: 1, errorCnt: 0, scramblingCnt: 0 };
+
+        expect(shouldFetchDropLogFile(undefined, false)).toBe(false);
+        expect(shouldFetchDropLogFile(null, false)).toBe(false);
+        expect(shouldFetchDropLogFile(zeroSummary, true)).toBe(false);
+        expect(shouldFetchDropLogFile(zeroSummary, false)).toBe(true);
+        expect(shouldFetchDropLogFile(nonZeroSummary, true)).toBe(true);
+        expect(shouldFetchDropLogFile(nonZeroSummary, false)).toBe(true);
     });
 });

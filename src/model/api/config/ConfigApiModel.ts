@@ -42,6 +42,7 @@ export default class ConfigApiModel implements IConfigApiModel {
         });
 
         result.copyKeywordToDirectory = config.recording.copyKeywordToDirectory ?? false;
+        result.dropLogDeleteOnNoDrop = config.recording.dropLog?.deleteOnNoDrop !== false;
 
         result.urlscheme = config.urlscheme
             ? {

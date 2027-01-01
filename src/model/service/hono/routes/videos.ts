@@ -82,7 +82,12 @@ const app = new Hono()
             option.subDirectory = body['subDirectory'];
         }
 
-        await recordedApiModel.addUploadedVideoFile(option);
+        try {
+            await recordedApiModel.addUploadedVideoFile(option);
+        } catch (err) {
+            await fs.promises.unlink(tempFilePath).catch(() => {});
+            throw err;
+        }
         getSystemLog()?.info(`video uploaded: ${option.fileName} -> recordedId: ${option.recordedId}`);
         return c.json({ code: 200, result: 'ok' });
     })

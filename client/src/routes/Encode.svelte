@@ -27,22 +27,43 @@
     });
 
     let unsubscribeSockets: (() => void)[] = [];
+    let encodeFetchSeq = 0;
+    let activeEncodeController: AbortController | null = null;
+    let isDestroyed = false;
 
     async function fetchEncode(isSilent = false) {
+        const requestSeq = ++encodeFetchSeq;
+        activeEncodeController?.abort();
+        const controller = new AbortController();
+        activeEncodeController = controller;
+
         if (!isSilent) isLoading = true;
         try {
-            const res = await api.encode.$get({ query: { isHalfWidth: true } });
+            const res = await api.encode.$get(
+                { query: { isHalfWidth: true } },
+                { init: { signal: controller.signal } },
+            );
+            if (isDestroyed || requestSeq !== encodeFetchSeq || controller.signal.aborted) return;
+
             if (res.ok) {
                 const data = await res.json();
+                if (isDestroyed || requestSeq !== encodeFetchSeq || controller.signal.aborted) return;
+
                 running = data.runningItems || [];
                 waitList = data.waitItems || [];
                 finishedList = (data.finishedItems || []).slice(0, MAX_FINISHED_ITEMS);
             }
         } catch (e) {
+            if (isDestroyed || controller.signal.aborted || requestSeq !== encodeFetchSeq) return;
             console.error('Failed to fetch encode', e);
             if (!isSilent) snackbar.open({ text: 'エンコード情報の取得に失敗しました', color: 'error' });
         } finally {
-            if (!isSilent) isLoading = false;
+            if (activeEncodeController === controller) {
+                activeEncodeController = null;
+            }
+            if (!isDestroyed && requestSeq === encodeFetchSeq) {
+                isLoading = false;
+            }
         }
     }
 
@@ -68,6 +89,10 @@
     });
 
     onDestroy(() => {
+        isDestroyed = true;
+        encodeFetchSeq++;
+        activeEncodeController?.abort();
+        activeEncodeController = null;
         for (const unsub of unsubscribeSockets) {
             unsub();
         }

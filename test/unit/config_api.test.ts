@@ -87,6 +87,7 @@ describe('ConfigApiModel Tests', () => {
             expect(config.recorded).toEqual(['storage1', 'storage2']);
             expect(config.encode).toEqual(['H.264', 'H.265']);
             expect(config.copyKeywordToDirectory).toBe(true);
+            expect(config.dropLogDeleteOnNoDrop).toBe(true);
             expect(config.broadcast).toEqual({ GR: true, BS: true, CS: true, SKY: false });
             expect(config.isEnableTSLiveStream).toBe(true);
             expect(config.isEnableTSRecordedStream).toBe(true);
@@ -139,8 +140,17 @@ describe('ConfigApiModel Tests', () => {
             expect(config.isEnableTSRecordedStream).toBe(false);
             expect(config.isEnableEncodedRecordedStream).toBe(false);
             expect(config.copyKeywordToDirectory).toBe(false);
+            expect(config.dropLogDeleteOnNoDrop).toBe(true);
             expect(config.kodiHosts).toBeUndefined();
             expect(config.readOnly).toBeUndefined();
+        });
+
+        it('exposes dropLogDeleteOnNoDrop as false when explicitly disabled', async () => {
+            dummyConfig.recording.dropLog = { path: '/drop', enabled: true, deleteOnNoDrop: false };
+
+            const config = await model.getConfig(false);
+
+            expect(config.dropLogDeleteOnNoDrop).toBe(false);
         });
     });
 });

@@ -25,6 +25,16 @@ export function hasDropLogFileContent(dropLogFile?: DropLogSummary | null): bool
     return dropLogFile.dropCnt > 0 || dropLogFile.errorCnt > 0 || dropLogFile.scramblingCnt > 0;
 }
 
+/**
+ * ドロップログモーダルで詳細ログ実ファイルの API 取得を行うべきかを返す。
+ * - エラー/ドロップ/スクランブルが 1 件以上ある場合は取得する
+ * - すべて 0 件の場合でも deleteOnNoDrop が false（実ファイル保持設定）なら取得する
+ */
+export function shouldFetchDropLogFile(dropLogFile?: DropLogSummary | null, deleteOnNoDrop: boolean = true): boolean {
+    if (!dropLogFile) return false;
+    return hasDropLogFileContent(dropLogFile) || !deleteOnNoDrop;
+}
+
 export function getDropCategoryLabel(category: DropCategory): string {
     switch (category) {
         case 'video':

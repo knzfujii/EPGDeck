@@ -283,23 +283,30 @@ export default class RecordedManageModel implements IRecordedManageModel {
         let dirPath = parentDirPath;
         let formattedSubDir: string | undefined;
         if (typeof option.subDirectory !== 'undefined') {
-            formattedSubDir = await this.recordingUtilModel.formatFilePathString(option.subDirectory, recorded);
-            dirPath = path.join(dirPath, formattedSubDir);
-
-            const resolvedParentDir = path.resolve(parentDirPath);
-            const resolvedDirPath = path.resolve(dirPath);
-            if (resolvedDirPath !== resolvedParentDir && !resolvedDirPath.startsWith(resolvedParentDir + path.sep)) {
-                await FileUtil.unlink(option.filePath).catch(() => {});
-                throw new Error('InvalidSubDirectory');
-            }
-
-            // check dir
             try {
-                await FileUtil.stat(dirPath);
-            } catch (err: any) {
-                // mkdirp directory
-                this.log.system.info(`mkdirp: ${dirPath}`);
-                await FileUtil.mkdir(dirPath);
+                formattedSubDir = await this.recordingUtilModel.formatFilePathString(option.subDirectory, recorded);
+                dirPath = path.join(dirPath, formattedSubDir);
+
+                const resolvedParentDir = path.resolve(parentDirPath);
+                const resolvedDirPath = path.resolve(dirPath);
+                if (
+                    resolvedDirPath !== resolvedParentDir &&
+                    !resolvedDirPath.startsWith(resolvedParentDir + path.sep)
+                ) {
+                    throw new Error('InvalidSubDirectory');
+                }
+
+                // check dir
+                try {
+                    await FileUtil.stat(dirPath);
+                } catch (err: any) {
+                    // mkdirp directory
+                    this.log.system.info(`mkdirp: ${dirPath}`);
+                    await FileUtil.mkdir(dirPath);
+                }
+            } catch (err) {
+                await FileUtil.unlink(option.filePath).catch(() => {});
+                throw err;
             }
         }
 

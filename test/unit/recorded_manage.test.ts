@@ -325,4 +325,30 @@ describe('RecordedManageModel Tests', () => {
             expect(FileUtil.unlink).toHaveBeenCalledWith('/record/drop/orphan.log');
         });
     });
+
+    describe('addUploadedVideoFile', () => {
+        it('unlinks temp uploaded file when creating subDirectory fails', async () => {
+            const recorded = new Recorded();
+            recorded.id = 1;
+            dummyRecordedDB.findId.mockResolvedValue(recorded);
+            dummyRecordingUtilModel.formatFilePathString = vi.fn().mockResolvedValue('sub/dir');
+            vi.spyOn(FileUtil, 'stat').mockRejectedValue(new Error('ENOENT'));
+            vi.spyOn(FileUtil, 'mkdir').mockRejectedValue(new Error('EACCES'));
+
+            const model = createModel();
+            await expect(
+                model.addUploadedVideoFile({
+                    recordedId: 1,
+                    parentDirectoryName: 'rec1',
+                    subDirectory: 'sub/dir',
+                    viewName: 'MP4',
+                    fileType: 'encoded',
+                    fileName: 'video.mp4',
+                    filePath: '/tmp/upload-temp-123',
+                }),
+            ).rejects.toThrow('EACCES');
+
+            expect(FileUtil.unlink).toHaveBeenCalledWith('/tmp/upload-temp-123');
+        });
+    });
 });

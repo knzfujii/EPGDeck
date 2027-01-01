@@ -160,6 +160,8 @@ export default class VideoApiModel implements IVideoApiModel {
         return this.apiUtil.sendToKodi(source, kodi);
     }
 
+    private static readonly VTT_EXTRACT_TIMEOUT_MS = 30000;
+
     private vttCache: Map<number, { vtt: string; mtimeMs: number }> = new Map();
     private vttInFlight: Map<number, Promise<string>> = new Map();
 
@@ -190,22 +192,34 @@ export default class VideoApiModel implements IVideoApiModel {
 
             const extractionPromise = (async (): Promise<string> => {
                 // FFmpeg で字幕ストリームを WebVTT 形式で抽出 (pipe:1)
+                let timedOut = false;
                 const vtt = await new Promise<string>(resolve => {
                     const child = spawn(ffmpegPath, ['-i', fullPath, '-map', '0:s:0', '-f', 'webvtt', 'pipe:1'], {
                         windowsHide: true,
                         stdio: ['ignore', 'pipe', 'ignore'],
                     });
                     let settled = false;
-                    let stdoutData = '';
+                    const stdoutChunks: Buffer[] = [];
+                    const timeoutId = setTimeout(() => {
+                        timedOut = true;
+                        try {
+                            child.kill('SIGKILL');
+                        } catch {
+                            // ignore
+                        }
+                        finish('WEBVTT\n\n');
+                    }, VideoApiModel.VTT_EXTRACT_TIMEOUT_MS);
                     const finish = (result: string) => {
                         if (settled) return;
                         settled = true;
+                        clearTimeout(timeoutId);
                         resolve(result);
                     };
-                    child.stdout?.on('data', chunk => {
-                        stdoutData += chunk.toString();
+                    child.stdout?.on('data', (chunk: Buffer | string) => {
+                        stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
                     });
                     child.on('close', code => {
+                        const stdoutData = Buffer.concat(stdoutChunks).toString('utf-8');
                         if (code === 0 && stdoutData.trim().startsWith('WEBVTT')) {
                             finish(stdoutData);
                         } else {
@@ -218,14 +232,17 @@ export default class VideoApiModel implements IVideoApiModel {
                     });
                 });
 
-                // キャッシュ上限管理 (最大100件)
-                if (this.vttCache.size > 100) {
-                    const firstKey = this.vttCache.keys().next().value;
-                    if (typeof firstKey !== 'undefined') {
-                        this.vttCache.delete(firstKey);
+                // タイムアウト時は空字幕でキャッシュを汚染しない
+                if (!timedOut) {
+                    // キャッシュ上限管理 (最大100件)
+                    if (this.vttCache.size > 100) {
+                        const firstKey = this.vttCache.keys().next().value;
+                        if (typeof firstKey !== 'undefined') {
+                            this.vttCache.delete(firstKey);
+                        }
                     }
+                    this.vttCache.set(videoFileId, { vtt, mtimeMs: stat.mtimeMs });
                 }
-                this.vttCache.set(videoFileId, { vtt, mtimeMs: stat.mtimeMs });
 
                 return vtt;
             })();

@@ -506,6 +506,7 @@ export interface Config {
     recorded: string[];
     encode: string[];
     copyKeywordToDirectory?: boolean;
+    dropLogDeleteOnNoDrop?: boolean;
     urlscheme: {
         m2ts: URLSchemeInfo;
         video: URLSchemeInfo;
